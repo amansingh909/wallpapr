@@ -24,6 +24,8 @@ pub struct GpuTexture {
     pub format: TexFormat,
     /// Uploaded as DXT blocks rather than RGBA.
     pub compressed: bool,
+    /// Animation frames of a sprite sheet texture.
+    pub frames: Vec<wallpapr_formats::tex::SpriteFrame>,
 }
 
 fn full_mip_chain(tex: &TexFile) -> bool {
@@ -103,6 +105,7 @@ impl GpuTexture {
                 uv_scale: (1.0, 1.0),
                 format: tex.format,
                 compressed: true,
+                frames: tex.frames.clone(),
             });
         }
         let mut img = tex.rgba8(0)?;
@@ -112,6 +115,7 @@ impl GpuTexture {
         }
         let mut out = Self::from_rgba(gl, &img, nearest, clamp)?;
         out.format = tex.format;
+        out.frames = tex.frames.clone();
         Ok(out)
     }
 
@@ -151,6 +155,7 @@ impl GpuTexture {
             uv_scale: (1.0, 1.0),
             format: TexFormat::Rgba8888,
             compressed: false,
+            frames: Vec::new(),
         })
     }
 

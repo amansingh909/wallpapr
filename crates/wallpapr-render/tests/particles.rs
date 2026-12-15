@@ -1,0 +1,117 @@
+use std::path::Path;
+
+use glam::Mat4;
+use wallpapr_formats::particle::ParticleDef;
+use wallpapr_formats::scene::{ObjectKind, Scene};
+use wallpapr_formats::{Project, Vfs};
+use wallpapr_render::egl::HeadlessGl;
+use wallpapr_render::gl::GlCaps;
+use wallpapr_render::material::LoadCtx;
+use wallpapr_render::particles::ParticleSystem;
+use wallpapr_render::textures::TextureCache;
+use wallpapr_testdata::require;
+
+fn context() -> Option<HeadlessGl> {
+    HeadlessGl::new(None)
+        .map_err(|e| println!("skipped: no GL context ({e})"))
+        .ok()
+}
+
+/// A wallpaper folder with one particle object using `def_json`.
+fn particle_wallpaper(dir: &Path, def_json: &str) {
+    std::fs::create_dir_all(dir.join("particles")).unwrap();
+    std::fs::write(
+        dir.join("project.json"),
+        r#"{"type":"scene","file":"scene.json","title":"p"}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("particles/p.json"), def_json).unwrap();
+    std::fs::write(
+        dir.join("scene.json"),
+        r#"{"general":{"orthogonalprojection":{"width":1920,"height":1080}},
+            "objects":[{"id":1,"name":"dots","particle":"particles/p.json","origin":"960 540 0"}]}"#,
+    )
+    .unwrap();
+}
+
+fn load(gl: &HeadlessGl, dir: &Path) -> (ParticleSystem, Vec<wallpapr_render::Skipped>) {
+    let project = Project::load(dir).unwrap();
+    let vfs = Vfs::new(&project, None).unwrap();
+    let scene = Scene::parse(&vfs.read("scene.json").unwrap()).unwrap();
+    let obj = &scene.objects[0];
+    let ObjectKind::Particle(p) = &obj.kind else {
+        panic!()
+    };
+    let def = ParticleDef::parse(&vfs.read(p.particle_path.as_deref().unwrap()).unwrap()).unwrap();
+    let caps = GlCaps::query(gl.gl());
+    let mut cache = TextureCache::default();
+    let mut ctx = LoadCtx {
+        gl: gl.gl(),
+        vfs: &vfs,
+        caps: &caps,
+        cache: &mut cache,
+        props: &project.properties,
+    };
+    let world = Mat4::from_translation(glam::Vec3::new(960.0, 540.0, 0.0));
+    ParticleSystem::load(&mut ctx, obj, &def, world, None).unwrap()
+}
+
+const SIMPLE: &str = r#"{"material":"materials/none.json","maxcount":100,
+    "emitter":[{"name":"sphererandom","rate":10,"distancemax":50}],
+    "initializer":[{"name":"lifetimerandom","min":1,"max":1},{"name":"sizerandom","min":10,"max":20},
+                   {"name":"velocityrandom","min":"-20 -20 0","max":"20 20 0"}],
+    "operator":[{"name":"movement"},{"name":"alphafade"}],
+    "renderer":[{"name":"sprite"}]}"#;
+
+#[test]
+fn sim_is_deterministic() {
+    let gl = require!(context());
+    let tmp = tempfile::tempdir().unwrap();
+    particle_wallpaper(tmp.path(), SIMPLE);
+    let (mut a, _) = load(&gl, tmp.path());
+    let (mut b, _) = load(&gl, tmp.path());
+    for i in 0..100 {
+        let t = i as f32 / 30.0;
+        a.update(1.0 / 30.0, t, [960.0, 540.0]);
+        b.update(1.0 / 30.0, t, [960.0, 540.0]);
+    }
+    assert!(a.alive() > 0);
+    assert_eq!(a.particles(), b.particles());
+    a.destroy(gl.gl());
+    b.destroy(gl.gl());
+}
+
+#[test]
+fn rate_and_lifetime() {
+    let gl = require!(context());
+    let tmp = tempfile::tempdir().unwrap();
+    particle_wallpaper(tmp.path(), SIMPLE);
+    let (mut sys, skipped) = load(&gl, tmp.path());
+    assert!(skipped.is_empty(), "{skipped:?}");
+    for i in 0..150 {
+        sys.update(1.0 / 30.0, i as f32 / 30.0, [960.0, 540.0]);
+    }
+    let alive = sys.alive();
+    assert!(
+        (8..=12).contains(&alive),
+        "{alive} particles alive after 5 s"
+    );
+    sys.destroy(gl.gl());
+}
+
+#[test]
+fn unknown_pieces_are_reported() {
+    let gl = require!(context());
+    let tmp = tempfile::tempdir().unwrap();
+    let def = SIMPLE.replace(
+        r#"{"name":"alphafade"}"#,
+        r#"{"name":"alphafade"},{"name":"frobnicate"}"#,
+    );
+    particle_wallpaper(tmp.path(), &def);
+    let (sys, skipped) = load(&gl, tmp.path());
+    assert!(
+        skipped.iter().any(|s| s.what.contains("frobnicate")),
+        "{skipped:?}"
+    );
+    sys.destroy(gl.gl());
+}

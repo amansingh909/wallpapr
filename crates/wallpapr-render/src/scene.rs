@@ -10,9 +10,12 @@ use crate::effect::{EffectInputs, LayerCanvases};
 use crate::gl::{Canvas, CanvasPool, GlCaps, Program, Quad};
 use crate::layer::ImageLayer;
 use crate::material::{Blend, CompiledPass, DrawUniforms, LoadCtx, TextureSource};
+use crate::particles::ParticleSystem;
+use crate::particles::draw::ParticleDraw;
 use crate::textures::TextureCache;
 use crate::transform::{layer_matrix, world_matrices};
 use crate::{Diagnostics, Frame, LoadOptions, Skipped};
+use wallpapr_formats::particle::ParticleDef;
 
 const COPY_VS: &str = "#version 300 es
 in vec3 a_Position;
@@ -35,6 +38,13 @@ out vec4 o_color;
 void main() { o_color = texture(u_tex, v_uv); }
 ";
 
+/// One thing to draw, in scene object order.
+#[derive(Debug, Clone, Copy)]
+enum DrawItem {
+    Layer(usize),
+    Particles(usize),
+}
+
 /// A loaded scene that draws frames into any framebuffer.
 pub struct SceneRenderer {
     caps: GlCaps,
@@ -50,6 +60,10 @@ pub struct SceneRenderer {
     zoom: f32,
     clear: [f32; 4],
     layers: Vec<ImageLayer>,
+    systems: Vec<(usize, ParticleSystem)>,
+    particle_draw: Option<ParticleDraw>,
+    /// Layers and particle systems in scene object order.
+    draw_order: Vec<DrawItem>,
     diagnostics: Diagnostics,
     scene_canvas: Option<Canvas>,
     frame_copy: Option<Canvas>,
@@ -98,8 +112,12 @@ impl SceneRenderer {
         let mut cache = TextureCache::default();
         let mut diagnostics = Diagnostics::default();
         let mut layers = Vec::new();
+        let mut systems: Vec<(usize, ParticleSystem)> = Vec::new();
         let mut first_error: Option<anyhow::Error> = None;
         let mut drawable = 0usize;
+        let op = &scene.general.orthogonal_projection;
+        let ortho = Vec2::new(op.width.max(1.0), op.height.max(1.0));
+        let load_worlds = world_matrices(&scene.objects, &props, ortho);
         for (i, obj) in scene.objects.iter().enumerate() {
             let label = if obj.name.is_empty() {
                 format!("object {}", obj.id)
@@ -127,14 +145,46 @@ impl SceneRenderer {
                         }
                     }
                 }
-                ObjectKind::Particle(_) => {
+                ObjectKind::Particle(p) => {
                     if opts.max_particles != Some(0) {
                         drawable += 1;
-                        skip(
-                            &mut diagnostics,
-                            format!("particles {label}"),
-                            "particles are not supported yet",
-                        );
+                        let def = match (&p.particle_path, &p.inline_particle) {
+                            (Some(path), _) => vfs
+                                .read(path)
+                                .map_err(anyhow::Error::from)
+                                .and_then(|b| Ok(ParticleDef::parse(&b)?)),
+                            (None, Some(v)) => {
+                                ParticleDef::from_json(v).map_err(anyhow::Error::from)
+                            }
+                            _ => Err(anyhow::anyhow!("no particle file")),
+                        };
+                        let mut ctx = LoadCtx {
+                            gl,
+                            vfs,
+                            caps: &caps,
+                            cache: &mut cache,
+                            props: &props,
+                        };
+                        let loaded = def.and_then(|d| {
+                            ParticleSystem::load(
+                                &mut ctx,
+                                obj,
+                                &d,
+                                load_worlds[i],
+                                opts.max_particles,
+                            )
+                        });
+                        match loaded {
+                            Ok((mut sys, skipped)) => {
+                                sys.set_ortho([ortho.x, ortho.y]);
+                                diagnostics.skipped.extend(skipped);
+                                systems.push((i, sys));
+                            }
+                            Err(e) => {
+                                skip(&mut diagnostics, format!("particles {label}"), one_line(&e));
+                                first_error.get_or_insert(e);
+                            }
+                        }
                     }
                 }
                 ObjectKind::Sound(_) => skip(
@@ -150,12 +200,31 @@ impl SceneRenderer {
                 ObjectKind::Other => {}
             }
         }
-        if layers.is_empty() && drawable > 0 {
+        if layers.is_empty() && systems.is_empty() && drawable > 0 {
             cache.destroy(gl);
             return Err(first_error
                 .unwrap_or_else(|| anyhow::anyhow!("nothing in {} can be drawn", project.file)));
         }
         diagnostics.layers = layers.len();
+        diagnostics.particle_systems = systems.len();
+        let mut draw_order: Vec<(usize, DrawItem)> = layers
+            .iter()
+            .enumerate()
+            .map(|(li, l)| (l.object, DrawItem::Layer(li)))
+            .chain(
+                systems
+                    .iter()
+                    .enumerate()
+                    .map(|(pi, (oi, _))| (*oi, DrawItem::Particles(pi))),
+            )
+            .collect();
+        draw_order.sort_by_key(|(oi, _)| *oi);
+        let draw_order = draw_order.into_iter().map(|(_, d)| d).collect();
+        let particle_draw = if systems.is_empty() {
+            None
+        } else {
+            Some(ParticleDraw::new(gl)?)
+        };
         let g = &scene.general;
         let cc = g.clear_color.resolve(&props);
         let clear = if g.clear_enabled {
@@ -163,10 +232,6 @@ impl SceneRenderer {
         } else {
             [0.0, 0.0, 0.0, 1.0]
         };
-        let ortho = Vec2::new(
-            g.orthogonal_projection.width.max(1.0),
-            g.orthogonal_projection.height.max(1.0),
-        );
         let copy = Program::new(gl, COPY_VS, COPY_FS).map_err(anyhow::Error::msg)?;
         let composite = Program::new(gl, COMPOSITE_VS, COPY_FS).map_err(anyhow::Error::msg)?;
         Ok(SceneRenderer {
@@ -183,6 +248,9 @@ impl SceneRenderer {
             zoom: g.zoom,
             clear,
             layers,
+            systems,
+            particle_draw,
+            draw_order,
             diagnostics,
             scene_canvas: None,
             frame_copy: None,
@@ -241,7 +309,53 @@ impl SceneRenderer {
             gl.disable(glow::CULL_FACE);
             gl.disable(glow::SCISSOR_TEST);
         }
-        for li in 0..self.layers.len() {
+        for item in self.draw_order.clone() {
+            let li = match item {
+                DrawItem::Layer(li) => li,
+                DrawItem::Particles(pi) => {
+                    let oi = self.systems[pi].0;
+                    if !self.objects[oi].visible.resolve(&self.props) {
+                        continue;
+                    }
+                    let pointer_world =
+                        [pointer[0] * self.ortho.x, (1.0 - pointer[1]) * self.ortho.y];
+                    let sys = &mut self.systems[pi].1;
+                    sys.set_transform(worlds[oi]);
+                    sys.update(frame.delta as f32, frame.time as f32, pointer_world);
+                    let copy = if sys.refract() {
+                        Self::canvas_for(&mut self.frame_copy, &mut self.pool, gl, w, h)?;
+                        let (src, dst) = (
+                            self.scene_canvas.as_ref().unwrap(),
+                            self.frame_copy.as_ref().unwrap(),
+                        );
+                        // SAFETY: both framebuffers are complete and w x h.
+                        unsafe {
+                            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(src.fbo));
+                            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(dst.fbo));
+                            gl.blit_framebuffer(
+                                0,
+                                0,
+                                w as i32,
+                                h as i32,
+                                0,
+                                0,
+                                w as i32,
+                                h as i32,
+                                glow::COLOR_BUFFER_BIT,
+                                glow::NEAREST,
+                            );
+                        }
+                        Some(dst.tex)
+                    } else {
+                        None
+                    };
+                    self.scene_canvas.as_ref().unwrap().bind(gl);
+                    if let Some(pd) = self.particle_draw.as_mut() {
+                        pd.draw(gl, &self.systems[pi].1, &view_proj, copy);
+                    }
+                    continue;
+                }
+            };
             let layer = &self.layers[li];
             let obj = &self.objects[layer.object];
             if !obj.visible.resolve(&self.props) {
@@ -392,6 +506,12 @@ impl SceneRenderer {
 
     /// Frees every GPU object.
     pub fn destroy(self, gl: &glow::Context) {
+        for (_, sys) in self.systems {
+            sys.destroy(gl);
+        }
+        if let Some(pd) = self.particle_draw {
+            pd.destroy(gl);
+        }
         for l in self.layers {
             l.destroy(gl);
         }

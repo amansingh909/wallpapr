@@ -7,6 +7,7 @@ pub mod egl;
 pub mod gl;
 pub mod layer;
 pub mod material;
+pub mod particles;
 pub mod scene;
 pub mod textures;
 pub mod transform;

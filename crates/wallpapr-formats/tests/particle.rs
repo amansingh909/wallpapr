@@ -173,3 +173,24 @@ fn anima_defaults_apply() {
         }
     ));
 }
+
+#[test]
+#[ignore = "survey helper: run with --ignored --nocapture"]
+fn survey_phase1_particle_features() {
+    for name in ["gtr", "itachi_old"] {
+        for d in require!(particle_defs(name)) {
+            let keys: Vec<String> = d.raw.as_object().unwrap().keys().cloned().collect();
+            let emitters: Vec<String> = d.emitters.iter().map(|e| e.name().to_string()).collect();
+            println!(
+                "{name} material={} max={} start={} keys={keys:?} emitters={emitters:?} children={} cps={} renderers={:?} flags={}",
+                d.material,
+                d.max_count,
+                d.starttime,
+                d.children.len(),
+                d.control_points.len(),
+                d.renderers.iter().map(|r| r.name()).collect::<Vec<_>>(),
+                d.flags
+            );
+        }
+    }
+}

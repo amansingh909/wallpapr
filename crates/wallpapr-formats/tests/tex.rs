@@ -320,3 +320,23 @@ fn embedded_png_decodes() {
     assert_eq!(img.dimensions(), (3, 2));
     assert_eq!(img.get_pixel(2, 1).0, [9, 8, 7, 6]);
 }
+
+#[test]
+fn sprite_frames_are_fractions_of_the_image() {
+    let assets_dir = require!(assets());
+    let project = Project::load(&require!(wallpaper("itachi_old"))).unwrap();
+    let vfs = Vfs::new(&project, Some(assets_dir)).unwrap();
+    let tex = TexFile::parse(&vfs.read("materials/particle/fog/fog1.tex").unwrap()).unwrap();
+    assert_eq!(tex.frames.len(), 64);
+    let f = tex.frames[0];
+    // An 8 by 8 sheet: each frame is an eighth of the 1024 pixel image.
+    assert!(
+        (f.width - 0.125).abs() < 1e-3 && (f.height - 0.125).abs() < 1e-3,
+        "{f:?}"
+    );
+    let last = tex.frames[63];
+    assert!(
+        (last.x - 0.875).abs() < 1e-3 && (last.y - 0.875).abs() < 1e-3,
+        "{last:?}"
+    );
+}

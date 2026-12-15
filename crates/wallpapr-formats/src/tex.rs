@@ -314,10 +314,12 @@ impl TexFile {
                 if count > MAX_FRAMES {
                     return Err(corrupt(format!("{count} sprite frames")));
                 }
-                let (mut fw, mut fh) = image_size;
+                // Frame positions and sizes are in pixels of the image, as
+                // anima reads them; version 3 also stores the frame size.
+                let (fw, fh) = image_size;
                 if version >= 3 {
-                    (fw, fh) = (r.u32()?, r.u32()?);
-                    check_dims("sprite sheet", fw, fh)?;
+                    let (gw, gh) = (r.u32()?, r.u32()?);
+                    check_dims("sprite sheet", gw, gh)?;
                 }
                 for _ in 0..count {
                     let _image = r.u32()?;

@@ -9,7 +9,12 @@ license.
 
 Source: https://github.com/KawaseDev/kabe at commit d78c5a24f6402e97c272bf77e9a27fe8292a6ddd
 
-Files taken: none yet.
+Files taken:
+
+- crates/wpe-core/src/lib.rs (vector parsing and path helpers) -> crates/wallpapr-formats/src/util.rs
+- crates/wpe-core/src/props.rs -> crates/wallpapr-formats/src/props.rs
+- crates/wpe-core/src/project.rs -> crates/wallpapr-formats/src/project.rs
+- crates/wpe-core/src/vfs.rs -> crates/wallpapr-formats/src/pkg.rs and vfs.rs
 
 ```
 MIT License

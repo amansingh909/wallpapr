@@ -49,14 +49,16 @@ impl TextureCache {
         caps: &GlCaps,
         name: &str,
     ) -> anyhow::Result<Rc<GpuTexture>> {
-        let key = name.trim().replace('\\', "/").to_ascii_lowercase();
+        let given = name.trim().replace('\\', "/");
+        // Cache by lowercase name, read by the name as written.
+        let key = given.to_ascii_lowercase();
         if let Some(t) = self.map.get(&key) {
             return Ok(t.clone());
         }
         let path = if key.ends_with(".tex") {
-            key.clone()
+            given.clone()
         } else {
-            format!("materials/{key}.tex")
+            format!("materials/{given}.tex")
         };
         let tex = match vfs.read(&path) {
             Ok(bytes) => Rc::new(GpuTexture::upload(gl, &TexFile::parse(&bytes)?, caps)?),

@@ -177,3 +177,38 @@ fn dxt5_uploads_compressed_when_possible() {
     assert_eq!(up.compressed, caps.s3tc);
     up.destroy(gl.gl());
 }
+
+#[test]
+fn texture_names_with_capitals_are_found() {
+    if !has_intel_node() {
+        println!("skipped: no Intel render node");
+        return;
+    }
+    let gl = HeadlessGl::new(None).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let wp = tmp.path().join("wp");
+    std::fs::create_dir_all(wp.join("materials")).unwrap();
+    std::fs::write(
+        wp.join("project.json"),
+        r#"{"type":"scene","file":"scene.json"}"#,
+    )
+    .unwrap();
+    // A 1x1 RGBA texture named in capitals on disk.
+    let mut tex = Vec::new();
+    tex.extend_from_slice(b"TEXV0005\0TEXI0001\0");
+    for v in [0u32, 0, 1, 1, 1, 1, 0] {
+        tex.extend_from_slice(&v.to_le_bytes());
+    }
+    tex.extend_from_slice(b"TEXB0003\0");
+    for v in [1u32, u32::MAX, 1, 1, 1, 0, 0, 4] {
+        tex.extend_from_slice(&v.to_le_bytes());
+    }
+    tex.extend_from_slice(&[1, 2, 3, 255]);
+    std::fs::write(wp.join("materials/MAT_STRIP.tex"), &tex).unwrap();
+    let vfs = Vfs::new(&Project::load(&wp).unwrap(), None).unwrap();
+    let caps = GlCaps::query(gl.gl());
+    let mut cache = wallpapr_render::textures::TextureCache::default();
+    for name in ["MAT_STRIP", "mat_strip"] {
+        assert!(cache.get(gl.gl(), &vfs, &caps, name).is_ok(), "{name}");
+    }
+}

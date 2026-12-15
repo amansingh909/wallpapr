@@ -1,6 +1,8 @@
 //! wallpapr-verify: offscreen renders and checks for Wallpapr.
 
+mod compare;
 mod frames;
+mod sheet;
 
 use std::path::{Path, PathBuf};
 
@@ -39,6 +41,44 @@ enum Cmd {
         #[arg(long)]
         assets: Option<PathBuf>,
     },
+    /// Score two images with the check's metric.
+    Score { a: PathBuf, b: PathBuf },
+    /// Render each scene and compare it with its reference; exits 1 when any
+    /// fails or has no reference.
+    Check {
+        #[arg(required = true)]
+        wallpapers: Vec<String>,
+        #[arg(long)]
+        assets: Option<PathBuf>,
+    },
+    /// Build a sheet with one row per scene: preview, anima, Wallpapr.
+    Sheet {
+        #[arg(required = true)]
+        wallpapers: Vec<String>,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        assets: Option<PathBuf>,
+    },
+}
+
+/// The reference a scene is checked against: `golden/<name>.png` when the
+/// owner has accepted one (used where anima's render is wrong), else
+/// anima's `anima/<name>.png`.
+pub fn reference_for(name: &str) -> Option<PathBuf> {
+    let refs = PathBuf::from(std::env::var_os("WALLPAPR_REFS")?);
+    let base = Path::new(name).file_name()?.to_string_lossy().to_string();
+    ["golden", "anima"]
+        .iter()
+        .map(|d| refs.join(d).join(format!("{base}.png")))
+        .find(|p| p.is_file())
+}
+
+fn short_name(arg: &str) -> String {
+    Path::new(arg)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| arg.to_string())
 }
 
 /// A wallpaper folder from a name or a path.
@@ -118,6 +158,91 @@ fn main() -> anyhow::Result<()> {
                 "{}",
                 serde_json::to_string_pretty(&diagnostics_json(&diag))?
             );
+        }
+        Cmd::Score { a, b } => {
+            let s = compare::compare(&image::open(&a)?.to_rgba8(), &image::open(&b)?.to_rgba8());
+            println!(
+                "ssim {:.4} mad {:.2} {}",
+                s.ssim,
+                s.mad,
+                if s.passes() { "pass" } else { "fail" }
+            );
+        }
+        Cmd::Check { wallpapers, assets } => {
+            let gl = HeadlessGl::new(None)?;
+            let mut failed = false;
+            println!(
+                "{:<22} {:>7} {:>7}  {:<6} reference",
+                "scene", "ssim", "mad", "result"
+            );
+            for w in &wallpapers {
+                let name = short_name(w);
+                let Some(reference) = reference_for(&name) else {
+                    println!("{name:<22} {:>7} {:>7}  {:<6} none", "-", "-", "noref");
+                    failed = true;
+                    continue;
+                };
+                let rendered = resolve_wallpaper(w).and_then(|dir| {
+                    render_scene(&gl, &dir, assets_dir(assets.clone()), 1280, 720, 40)
+                });
+                match rendered {
+                    Ok((img, _)) => {
+                        let s = compare::compare(&img, &image::open(&reference)?.to_rgba8());
+                        let ok = s.passes();
+                        failed |= !ok;
+                        let which = reference
+                            .parent()
+                            .and_then(|p| p.file_name())
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        let result = if ok { "pass" } else { "FAIL" };
+                        println!(
+                            "{name:<22} {:>7.4} {:>7.2}  {result:<6} {which}",
+                            s.ssim, s.mad
+                        );
+                    }
+                    Err(e) => {
+                        let why = format!("{e:#}").replace('\n', " ");
+                        println!("{name:<22} {:>7} {:>7}  {:<6} {why}", "-", "-", "error");
+                        failed = true;
+                    }
+                }
+            }
+            if failed {
+                std::process::exit(1);
+            }
+        }
+        Cmd::Sheet {
+            wallpapers,
+            out,
+            assets,
+        } => {
+            let gl = HeadlessGl::new(None)?;
+            let mut rows = Vec::new();
+            println!("columns: preview | anima | Wallpapr");
+            for (i, w) in wallpapers.iter().enumerate() {
+                let name = short_name(w);
+                let dir = resolve_wallpaper(w)?;
+                let project = Project::load(&dir)?;
+                let preview = sheet::load_preview(&dir, project.preview.as_deref())
+                    .map(|p| sheet::letterbox(&p))
+                    .unwrap_or_else(sheet::missing_cell);
+                let anima = std::env::var_os("WALLPAPR_REFS")
+                    .map(|r| PathBuf::from(r).join("anima").join(format!("{name}.png")))
+                    .and_then(|p| image::open(p).ok())
+                    .map(|i| sheet::letterbox(&i.to_rgba8()))
+                    .unwrap_or_else(sheet::missing_cell);
+                let ours = render_scene(&gl, &dir, assets_dir(assets.clone()), 1280, 720, 40)
+                    .map(|(img, _)| sheet::letterbox(&img))
+                    .unwrap_or_else(|_| sheet::missing_cell());
+                println!("row {}: {name}", i + 1);
+                rows.push(vec![preview, anima, ours]);
+            }
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            sheet::assemble(&rows).save(&out)?;
+            println!("wrote {}", out.display());
         }
     }
     Ok(())

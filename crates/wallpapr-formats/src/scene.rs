@@ -8,7 +8,9 @@ use serde_json::{Map, Value};
 
 use crate::error::FormatError;
 use crate::util::strip_bom;
-use crate::value::{DynamicVal, FromWeValue, ShaderValue, parse_combos, parse_shader_constants, parse_texture_slots};
+use crate::value::{
+    DynamicVal, FromWeValue, ShaderValue, parse_combos, parse_shader_constants, parse_texture_slots,
+};
 
 #[derive(Debug, Clone)]
 pub struct SceneCamera {
@@ -252,9 +254,13 @@ impl Scene {
     /// Parses a scene file. Objects that are not JSON objects are skipped.
     pub fn parse(bytes: &[u8]) -> Result<Scene, FormatError> {
         let text = String::from_utf8_lossy(bytes);
-        let root: Value = serde_json::from_str(strip_bom(&text)).map_err(|e| FormatError::json("scene", e))?;
+        let root: Value =
+            serde_json::from_str(strip_bom(&text)).map_err(|e| FormatError::json("scene", e))?;
         if !root.is_object() {
-            return Err(FormatError::corrupt("scene", "the top level is not an object"));
+            return Err(FormatError::corrupt(
+                "scene",
+                "the top level is not an object",
+            ));
         }
         let camera = parse_camera(root.get("camera"));
         let general = parse_general(root.get("general"));
@@ -266,7 +272,11 @@ impl Scene {
             .filter_map(Value::as_object)
             .map(parse_scene_object)
             .collect();
-        Ok(Scene { camera, general, objects })
+        Ok(Scene {
+            camera,
+            general,
+            objects,
+        })
     }
 }
 
@@ -364,7 +374,10 @@ fn parse_general(v: Option<&Value>) -> SceneGeneral {
 }
 
 fn parse_scene_object(obj: &Map<String, Value>) -> SceneObject {
-    let id = obj.get("id").map(|v| i32::from_json_value(v, 0)).unwrap_or(0) as i64;
+    let id = obj
+        .get("id")
+        .map(|v| i32::from_json_value(v, 0))
+        .unwrap_or(0) as i64;
     let name = obj
         .get("name")
         .and_then(|v| v.as_str())
@@ -372,7 +385,13 @@ fn parse_scene_object(obj: &Map<String, Value>) -> SceneObject {
         .to_string();
     let parent = obj
         .get("parent")
-        .and_then(|v| if v.is_null() { None } else { Some(i32::from_json_value(v, -1) as i64) })
+        .and_then(|v| {
+            if v.is_null() {
+                None
+            } else {
+                Some(i32::from_json_value(v, -1) as i64)
+            }
+        })
         .filter(|&p| p >= 0);
     let attachment = obj
         .get("attachment")
@@ -382,11 +401,7 @@ fn parse_scene_object(obj: &Map<String, Value>) -> SceneObject {
     let dependencies = obj
         .get("dependencies")
         .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|x| x.as_i64())
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(|x| x.as_i64()).collect())
         .unwrap_or_default();
 
     let origin = DynamicVal::parse_json(obj.get("origin"), Vec3::ZERO);
@@ -641,7 +656,6 @@ fn parse_sound_object(obj: &Map<String, Value>) -> SoundObject {
             .unwrap_or(false),
     }
 }
-
 
 fn parse_object_effects(v: Option<&Value>) -> Vec<ObjectEffect> {
     let Some(arr) = v.and_then(|x| x.as_array()) else {

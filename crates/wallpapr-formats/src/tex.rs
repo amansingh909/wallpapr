@@ -141,9 +141,17 @@ fn corrupt(reason: impl Into<String>) -> FormatError {
 
 impl<'a> Reader<'a> {
     fn bytes(&mut self, len: usize) -> Result<&'a [u8], FormatError> {
-        let end = self.pos.checked_add(len).filter(|&e| e <= self.buf.len()).ok_or_else(|| {
-            corrupt(format!("needs {len} bytes at offset {} but has {}", self.pos, self.buf.len()))
-        })?;
+        let end = self
+            .pos
+            .checked_add(len)
+            .filter(|&e| e <= self.buf.len())
+            .ok_or_else(|| {
+                corrupt(format!(
+                    "needs {len} bytes at offset {} but has {}",
+                    self.pos,
+                    self.buf.len()
+                ))
+            })?;
         let out = &self.buf[self.pos..end];
         self.pos = end;
         Ok(out)
@@ -158,7 +166,10 @@ impl<'a> Reader<'a> {
         Ok(f32::from_le_bytes(self.bytes(4)?.try_into().unwrap()))
     }
     fn skip_cstring(&mut self) -> Result<(), FormatError> {
-        let nul = self.buf[self.pos..].iter().position(|&b| b == 0).ok_or_else(|| corrupt("unterminated string"))?;
+        let nul = self.buf[self.pos..]
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or_else(|| corrupt("unterminated string"))?;
         self.pos += nul + 1;
         Ok(())
     }
@@ -198,7 +209,12 @@ impl TexFile {
             b"TEXB0002\0" => 2,
             b"TEXB0003\0" => 3,
             b"TEXB0004\0" => 4,
-            other => return Err(corrupt(format!("unknown container {:?}", String::from_utf8_lossy(other)))),
+            other => {
+                return Err(corrupt(format!(
+                    "unknown container {:?}",
+                    String::from_utf8_lossy(other)
+                )));
+            }
         };
         let image_count = r.u32()?;
         if image_count == 0 {
@@ -234,7 +250,11 @@ impl TexFile {
                     r.bytes(4)?;
                 }
                 let (w, h) = (r.u32()?, r.u32()?);
-                let (lz4, unpacked) = if container >= 2 { (r.u32()?, r.i32()?) } else { (0, 0) };
+                let (lz4, unpacked) = if container >= 2 {
+                    (r.u32()?, r.i32()?)
+                } else {
+                    (0, 0)
+                };
                 let stored = nonneg(r.i32()?, "mipmap size")?;
                 let raw = r.bytes(stored)?;
                 if image != 0 {
@@ -255,18 +275,26 @@ impl TexFile {
                                 "unpacked size {size} does not match a {w}x{h} {format:?} mipmap"
                             )));
                         }
-                        lz4_flex::block::decompress(raw, size).map_err(|e| corrupt(format!("LZ4: {e}")))?
+                        lz4_flex::block::decompress(raw, size)
+                            .map_err(|e| corrupt(format!("LZ4: {e}")))?
                     }
                     other => return Err(corrupt(format!("unknown compression {other}"))),
                 };
                 if payload == TexPayload::Raw && data.len() < format.data_size(w, h) {
-                    return Err(corrupt(format!("{w}x{h} {format:?} mipmap has only {} bytes", data.len())));
+                    return Err(corrupt(format!(
+                        "{w}x{h} {format:?} mipmap has only {} bytes",
+                        data.len()
+                    )));
                 }
                 total += data.len();
                 if total > MAX_TOTAL {
                     return Err(corrupt("mipmaps are over the size limit"));
                 }
-                mipmaps.push(TexMipmap { width: w, height: h, data });
+                mipmaps.push(TexMipmap {
+                    width: w,
+                    height: h,
+                    data,
+                });
             }
         }
         if mipmaps.is_empty() {
@@ -296,7 +324,11 @@ impl TexFile {
                     let duration = r.f32()?;
                     let mut v = [0f32; 6];
                     for x in &mut v {
-                        *x = if version == 1 { r.i32()? as f32 } else { r.f32()? };
+                        *x = if version == 1 {
+                            r.i32()? as f32
+                        } else {
+                            r.f32()?
+                        };
                     }
                     let [x, y, xa_x, xa_y, ya_x, ya_y] = v;
                     frames.push(SpriteFrame {
@@ -310,7 +342,15 @@ impl TexFile {
             }
         }
 
-        Ok(TexFile { format, flags, texture_size, image_size, payload, mipmaps, frames })
+        Ok(TexFile {
+            format,
+            flags,
+            texture_size,
+            image_size,
+            payload,
+            mipmaps,
+            frames,
+        })
     }
 
     /// Image size over texture size: the part of the texture's UV range
@@ -325,7 +365,10 @@ impl TexFile {
     /// Decodes a mipmap to 8-bit RGBA on the CPU. RG88 becomes
     /// (r, r, r, g) and R8 becomes (v, v, v, v), as anima does.
     pub fn rgba8(&self, mip: usize) -> Result<RgbaImage, FormatError> {
-        let m = self.mipmaps.get(mip).ok_or_else(|| corrupt(format!("no mipmap {mip}")))?;
+        let m = self
+            .mipmaps
+            .get(mip)
+            .ok_or_else(|| corrupt(format!("no mipmap {mip}")))?;
         match self.payload {
             TexPayload::Video => Err(corrupt("video textures have no still image")),
             TexPayload::EncodedImage => {
@@ -339,37 +382,57 @@ impl TexFile {
                         .map_err(|e| corrupt(format!("embedded image: {e}")))
                 };
                 // The RGBA result, not just the decoder's own buffer, must fit.
-                let (w, h) = open()?.into_dimensions().map_err(|e| corrupt(format!("embedded image: {e}")))?;
+                let (w, h) = open()?
+                    .into_dimensions()
+                    .map_err(|e| corrupt(format!("embedded image: {e}")))?;
                 if w as usize * h as usize * 4 > MAX_UNPACKED {
-                    return Err(corrupt(format!("embedded {w}x{h} image is too large to decode")));
+                    return Err(corrupt(format!(
+                        "embedded {w}x{h} image is too large to decode"
+                    )));
                 }
                 let mut reader = open()?;
                 reader.limits(limits);
-                reader.decode().map(|i| i.to_rgba8()).map_err(|e| corrupt(format!("embedded image: {e}")))
+                reader
+                    .decode()
+                    .map(|i| i.to_rgba8())
+                    .map_err(|e| corrupt(format!("embedded image: {e}")))
             }
             TexPayload::Raw => {
                 let (w, h) = (m.width, m.height);
                 let px = w as usize * h as usize;
                 if px * 4 > MAX_UNPACKED {
-                    return Err(corrupt(format!("{w}x{h} is too large to decode on the CPU")));
+                    return Err(corrupt(format!(
+                        "{w}x{h} is too large to decode on the CPU"
+                    )));
                 }
                 let out = match self.format {
                     TexFormat::Rgba8888 => m.data[..px * 4].to_vec(),
-                    TexFormat::Rg88 => m.data[..px * 2].chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+                    TexFormat::Rg88 => m.data[..px * 2]
+                        .chunks_exact(2)
+                        .flat_map(|c| [c[0], c[0], c[0], c[1]])
+                        .collect(),
                     TexFormat::R8 => m.data[..px].iter().flat_map(|&v| [v; 4]).collect(),
                     dxt => {
                         let mut buf = vec![0u32; px];
                         let res = match dxt {
-                            TexFormat::Dxt1 => texture2ddecoder::decode_bc1a(&m.data, w as usize, h as usize, &mut buf),
-                            TexFormat::Dxt3 => texture2ddecoder::decode_bc2(&m.data, w as usize, h as usize, &mut buf),
-                            _ => texture2ddecoder::decode_bc3(&m.data, w as usize, h as usize, &mut buf),
+                            TexFormat::Dxt1 => texture2ddecoder::decode_bc1a(
+                                &m.data, w as usize, h as usize, &mut buf,
+                            ),
+                            TexFormat::Dxt3 => texture2ddecoder::decode_bc2(
+                                &m.data, w as usize, h as usize, &mut buf,
+                            ),
+                            _ => texture2ddecoder::decode_bc3(
+                                &m.data, w as usize, h as usize, &mut buf,
+                            ),
                         };
                         res.map_err(|e| corrupt(format!("{dxt:?}: {e}")))?;
                         // The decoder packs pixels as little-endian BGRA.
-                        buf.iter().flat_map(|p| {
-                            let [b, g, r, a] = p.to_le_bytes();
-                            [r, g, b, a]
-                        }).collect()
+                        buf.iter()
+                            .flat_map(|p| {
+                                let [b, g, r, a] = p.to_le_bytes();
+                                [r, g, b, a]
+                            })
+                            .collect()
                     }
                 };
                 RgbaImage::from_raw(w, h, out).ok_or_else(|| corrupt("pixel buffer size"))

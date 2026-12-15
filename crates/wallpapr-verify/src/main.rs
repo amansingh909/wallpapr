@@ -3,7 +3,10 @@
 use clap::{CommandFactory, Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "wallpapr-verify", about = "Render Wallpapr scenes offscreen and check them")]
+#[command(
+    name = "wallpapr-verify",
+    about = "Render Wallpapr scenes offscreen and check them"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,

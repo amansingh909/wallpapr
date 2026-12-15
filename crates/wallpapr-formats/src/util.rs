@@ -13,7 +13,10 @@ fn floats(s: &str) -> impl Iterator<Item = f32> + '_ {
 /// come from `default`.
 pub fn parse_vec2(s: &str, default: Vec2) -> Vec2 {
     let mut it = floats(s);
-    Vec2::new(it.next().unwrap_or(default.x), it.next().unwrap_or(default.y))
+    Vec2::new(
+        it.next().unwrap_or(default.x),
+        it.next().unwrap_or(default.y),
+    )
 }
 
 /// Like [`parse_vec2`] with three parts.
@@ -73,7 +76,10 @@ mod tests {
 
     #[test]
     fn vec_parsing() {
-        assert_eq!(parse_vec3("1 2", Vec3::splat(9.0)), Vec3::new(1.0, 2.0, 9.0));
+        assert_eq!(
+            parse_vec3("1 2", Vec3::splat(9.0)),
+            Vec3::new(1.0, 2.0, 9.0)
+        );
         assert_eq!(parse_vec2("0.5,0.25", Vec2::ZERO), Vec2::new(0.5, 0.25));
     }
 }

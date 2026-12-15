@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use wallpapr_formats::scene::{ObjectKind, Scene};
 use wallpapr_formats::material::{EffectData, MaterialData, ModelData};
+use wallpapr_formats::scene::{ObjectKind, Scene};
 use wallpapr_formats::{Project, Vfs};
 use wallpapr_testdata::{PHASE1, assets, require, wallpaper};
 
@@ -33,13 +33,18 @@ fn gtr_scene_shape() {
     let files: Vec<&str> = image.effects.iter().map(|e| e.file.as_str()).collect();
     assert_eq!(
         files,
-        ["effects/waterripple/effect.json", "effects/shake/effect.json", "effects/blur/effect.json"]
+        [
+            "effects/waterripple/effect.json",
+            "effects/shake/effect.json",
+            "effects/blur/effect.json"
+        ]
     );
     assert!(scene.objects.iter().all(|o| o.raw.is_object()));
 }
 
 fn material_shaders(vfs: &Vfs, path: &str, out: &mut BTreeSet<String>) {
-    let mat = MaterialData::parse(&vfs.read(path).unwrap()).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let mat =
+        MaterialData::parse(&vfs.read(path).unwrap()).unwrap_or_else(|e| panic!("{path}: {e}"));
     for pass in mat.passes {
         out.insert(pass.shader);
     }
@@ -65,7 +70,8 @@ fn scene_shaders(name: &str) -> Option<BTreeSet<String>> {
             }
             ObjectKind::Particle(p) => {
                 let path = p.particle_path.as_deref().expect("particle file");
-                let json: serde_json::Value = serde_json::from_slice(&vfs.read(path).unwrap()).unwrap();
+                let json: serde_json::Value =
+                    serde_json::from_slice(&vfs.read(path).unwrap()).unwrap();
                 material_shaders(&vfs, json["material"].as_str().unwrap(), &mut out);
             }
             _ => {}

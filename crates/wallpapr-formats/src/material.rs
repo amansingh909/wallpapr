@@ -8,7 +8,9 @@ use serde_json::Value;
 
 use crate::error::FormatError;
 use crate::util::strip_bom;
-use crate::value::{DynamicVal, FromWeValue, ShaderValue, parse_combos, parse_shader_constants, parse_texture_slots};
+use crate::value::{
+    DynamicVal, FromWeValue, ShaderValue, parse_combos, parse_shader_constants, parse_texture_slots,
+};
 
 /// Parsed Wallpaper Engine model definition (`models/*.json`).
 #[derive(Debug, Clone, Default)]
@@ -29,7 +31,8 @@ impl ModelData {
     /// Parses a model file.
     pub fn parse(bytes: &[u8]) -> Result<Self, FormatError> {
         let text = String::from_utf8_lossy(bytes);
-        let root: Value = serde_json::from_str(strip_bom(&text)).map_err(|e| FormatError::json("model", e))?;
+        let root: Value =
+            serde_json::from_str(strip_bom(&text)).map_err(|e| FormatError::json("model", e))?;
         Self::from_json(&root)
     }
 
@@ -48,12 +51,20 @@ impl ModelData {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string()),
-            width: obj
-                .get("width")
-                .and_then(|v| if v.is_null() { None } else { Some(f32::from_json_value(v, 0.0)) }),
-            height: obj
-                .get("height")
-                .and_then(|v| if v.is_null() { None } else { Some(f32::from_json_value(v, 0.0)) }),
+            width: obj.get("width").and_then(|v| {
+                if v.is_null() {
+                    None
+                } else {
+                    Some(f32::from_json_value(v, 0.0))
+                }
+            }),
+            height: obj.get("height").and_then(|v| {
+                if v.is_null() {
+                    None
+                } else {
+                    Some(f32::from_json_value(v, 0.0))
+                }
+            }),
             autosize: obj
                 .get("autosize")
                 .map(|v| bool::from_json_value(v, false))
@@ -108,7 +119,8 @@ impl MaterialData {
     /// Parses a material file.
     pub fn parse(bytes: &[u8]) -> Result<Self, FormatError> {
         let text = String::from_utf8_lossy(bytes);
-        let root: Value = serde_json::from_str(strip_bom(&text)).map_err(|e| FormatError::json("material", e))?;
+        let root: Value =
+            serde_json::from_str(strip_bom(&text)).map_err(|e| FormatError::json("material", e))?;
         Self::from_json(&root)
     }
 
@@ -234,7 +246,8 @@ impl EffectData {
     /// Parses a effect file.
     pub fn parse(bytes: &[u8]) -> Result<Self, FormatError> {
         let text = String::from_utf8_lossy(bytes);
-        let root: Value = serde_json::from_str(strip_bom(&text)).map_err(|e| FormatError::json("effect", e))?;
+        let root: Value =
+            serde_json::from_str(strip_bom(&text)).map_err(|e| FormatError::json("effect", e))?;
         Self::from_json(&root)
     }
 
@@ -269,18 +282,9 @@ impl EffectData {
                         .and_then(|v| v.as_str())
                         .unwrap_or("rgba8888")
                         .to_string(),
-                    width: fo
-                        .get("width")
-                        .and_then(|v| v.as_u64())
-                        .map(|n| n as u32),
-                    height: fo
-                        .get("height")
-                        .and_then(|v| v.as_u64())
-                        .map(|n| n as u32),
-                    fit: fo
-                        .get("fit")
-                        .and_then(|v| v.as_f64())
-                        .map(|n| n as f32),
+                    width: fo.get("width").and_then(|v| v.as_u64()).map(|n| n as u32),
+                    height: fo.get("height").and_then(|v| v.as_u64()).map(|n| n as u32),
+                    fit: fo.get("fit").and_then(|v| v.as_f64()).map(|n| n as f32),
                     unique: fo
                         .get("unique")
                         .map(|v| bool::from_json_value(v, false))

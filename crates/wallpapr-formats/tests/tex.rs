@@ -32,7 +32,9 @@ fn build_tex(format: u32, flags: u32, w: u32, h: u32, pixels: &[u8], lz4: bool) 
     out
 }
 
-const PIXELS: [u8; 16] = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 10, 20, 30, 40];
+const PIXELS: [u8; 16] = [
+    255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 10, 20, 30, 40,
+];
 
 #[test]
 fn synthetic_rgba_2x2() {
@@ -62,13 +64,20 @@ fn small_formats_expand() {
 #[test]
 fn short_pixel_data_is_corrupt() {
     let r = TexFile::parse(&build_tex(0, 0, 4, 4, &PIXELS, false));
-    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+    assert!(
+        matches!(r, Err(FormatError::Corrupt { .. })),
+        "{:?}",
+        r.map(|_| ())
+    );
 }
 
 #[test]
 fn oversized_dims_rejected() {
     let bytes = build_tex(0, 0, 100_000, 100_000, &PIXELS, false);
-    assert!(matches!(TexFile::parse(&bytes), Err(FormatError::Corrupt { .. })));
+    assert!(matches!(
+        TexFile::parse(&bytes),
+        Err(FormatError::Corrupt { .. })
+    ));
 }
 
 fn gtr_texture() -> Option<Vec<u8>> {
@@ -90,7 +99,11 @@ fn truncated_tex_never_panics() {
     cuts.extend((1..=16).map(|i| full.len() * i / 17));
     for cut in cuts {
         let r = TexFile::parse(&full[..cut]);
-        assert!(matches!(r, Err(FormatError::Corrupt { .. })), "cut {cut} gave {:?}", r.map(|_| ()));
+        assert!(
+            matches!(r, Err(FormatError::Corrupt { .. })),
+            "cut {cut} gave {:?}",
+            r.map(|_| ())
+        );
     }
 }
 
@@ -99,7 +112,10 @@ fn material_textures(json: &serde_json::Value) -> Vec<String> {
     let mut out = Vec::new();
     for pass in json["passes"].as_array().into_iter().flatten() {
         for t in pass["textures"].as_array().into_iter().flatten() {
-            if let Some(name) = t.as_str().filter(|n| !n.starts_with("_rt_") && !n.is_empty()) {
+            if let Some(name) = t
+                .as_str()
+                .filter(|n| !n.starts_with("_rt_") && !n.is_empty())
+            {
                 out.push(name.to_string());
             }
         }
@@ -115,7 +131,12 @@ fn wallpaper_files(dir: &std::path::Path) -> Vec<String> {
             if p.is_dir() {
                 walk(base, &p, out);
             } else {
-                out.push(p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"));
+                out.push(
+                    p.strip_prefix(base)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
             }
         }
     }
@@ -137,9 +158,16 @@ fn phase1_textures_parse() {
         let project = Project::load(&dir).unwrap();
         let vfs = Vfs::new(&project, Some(assets_dir.clone())).unwrap();
         let files = wallpaper_files(&dir);
-        let mut paths: BTreeSet<String> = files.iter().filter(|n| n.ends_with(".tex")).cloned().collect();
+        let mut paths: BTreeSet<String> = files
+            .iter()
+            .filter(|n| n.ends_with(".tex"))
+            .cloned()
+            .collect();
         // Textures the materials pull from the assets folder.
-        for m in files.iter().filter(|n| n.starts_with("materials/") && n.ends_with(".json")) {
+        for m in files
+            .iter()
+            .filter(|n| n.starts_with("materials/") && n.ends_with(".json"))
+        {
             let json: serde_json::Value = serde_json::from_slice(&vfs.read(m).unwrap()).unwrap();
             for t in material_textures(&json) {
                 paths.insert(format!("materials/{t}.tex"));
@@ -148,11 +176,17 @@ fn phase1_textures_parse() {
         for path in paths {
             let bytes = vfs.read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
             let tex = TexFile::parse(&bytes).unwrap_or_else(|e| panic!("{name} {path}: {e}"));
-            let img = tex.rgba8(0).unwrap_or_else(|e| panic!("{name} {path}: {e}"));
+            let img = tex
+                .rgba8(0)
+                .unwrap_or_else(|e| panic!("{name} {path}: {e}"));
             let (w, h) = img.dimensions();
             assert_eq!(img.as_raw().len(), (w * h * 4) as usize);
             if matches!(tex.payload, TexPayload::Raw) {
-                assert_eq!((w, h), (tex.mipmaps[0].width, tex.mipmaps[0].height), "{name} {path}");
+                assert_eq!(
+                    (w, h),
+                    (tex.mipmaps[0].width, tex.mipmaps[0].height),
+                    "{name} {path}"
+                );
             }
             formats.insert(format!("{:?}", tex.format));
             count += 1;
@@ -192,28 +226,50 @@ fn too_many_mipmaps_rejected() {
     let px = [1u8, 2, 3, 4];
     let mips: Vec<(u32, u32, &[u8])> = (0..40).map(|_| (1, 1, &px[..])).collect();
     let r = TexFile::parse(&build_tex_mips(0, 1, 1, &mips));
-    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+    assert!(
+        matches!(r, Err(FormatError::Corrupt { .. })),
+        "{:?}",
+        r.map(|_| ())
+    );
 }
 
 #[test]
 fn total_unpacked_size_is_capped() {
     // Three 200 MiB mipmaps of zeros pack to a few MiB but would unpack to 600 MiB.
     let zeros = vec![0u8; 8192 * 6400 * 4];
-    let mips = [(8192, 6400, &zeros[..]), (8192, 6400, &zeros[..]), (8192, 6400, &zeros[..])];
+    let mips = [
+        (8192, 6400, &zeros[..]),
+        (8192, 6400, &zeros[..]),
+        (8192, 6400, &zeros[..]),
+    ];
     let bytes = build_tex_mips(0, 8192, 6400, &mips);
     drop(zeros);
     let r = TexFile::parse(&bytes);
-    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+    assert!(
+        matches!(r, Err(FormatError::Corrupt { .. })),
+        "{:?}",
+        r.map(|_| ())
+    );
 }
 
 #[test]
 fn huge_decode_is_refused() {
     // A 16384x16384 DXT1 texture is 128 MiB packed but 1 GiB as RGBA.
     let blocks = vec![0u8; 4096 * 4096 * 8];
-    let tex = TexFile::parse(&build_tex_mips(7, 16384, 16384, &[(16384, 16384, &blocks[..])])).unwrap();
+    let tex = TexFile::parse(&build_tex_mips(
+        7,
+        16384,
+        16384,
+        &[(16384, 16384, &blocks[..])],
+    ))
+    .unwrap();
     drop(blocks);
     let r = tex.rgba8(0);
-    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+    assert!(
+        matches!(r, Err(FormatError::Corrupt { .. })),
+        "{:?}",
+        r.map(|_| ())
+    );
 }
 
 /// A texture whose single mipmap is an encoded image file.
@@ -245,7 +301,11 @@ fn huge_embedded_image_is_refused() {
         .unwrap();
     let tex = TexFile::parse(&build_encoded_tex(w, h, &png)).unwrap();
     let r = tex.rgba8(0);
-    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+    assert!(
+        matches!(r, Err(FormatError::Corrupt { .. })),
+        "{:?}",
+        r.map(|_| ())
+    );
 }
 
 #[test]

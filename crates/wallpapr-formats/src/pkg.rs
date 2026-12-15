@@ -34,10 +34,12 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn u32(&mut self) -> Result<u32, FormatError> {
         let end = self.pos + 4;
-        let b = self
-            .data
-            .get(self.pos..end)
-            .ok_or_else(|| FormatError::corrupt(self.file, format!("ends inside the header at byte {}", self.pos)))?;
+        let b = self.data.get(self.pos..end).ok_or_else(|| {
+            FormatError::corrupt(
+                self.file,
+                format!("ends inside the header at byte {}", self.pos),
+            )
+        })?;
         self.pos = end;
         Ok(u32::from_le_bytes(b.try_into().unwrap()))
     }
@@ -46,7 +48,12 @@ impl Reader<'_> {
         let b = self
             .data
             .get(self.pos..self.pos.saturating_add(len))
-            .ok_or_else(|| FormatError::corrupt(self.file, format!("string of {len} bytes runs past the end")))?;
+            .ok_or_else(|| {
+                FormatError::corrupt(
+                    self.file,
+                    format!("string of {len} bytes runs past the end"),
+                )
+            })?;
         self.pos += len;
         Ok(String::from_utf8_lossy(b).into_owned())
     }
@@ -66,10 +73,17 @@ impl PkgArchive {
     }
 
     fn parse(data: Vec<u8>, file: &str) -> Result<PkgArchive, FormatError> {
-        let mut r = Reader { data: &data, pos: 0, file };
+        let mut r = Reader {
+            data: &data,
+            pos: 0,
+            file,
+        };
         let ver_len = r.u32()? as usize;
         if !(4..=64).contains(&ver_len) {
-            return Err(FormatError::corrupt(file, format!("version string length {ver_len}")));
+            return Err(FormatError::corrupt(
+                file,
+                format!("version string length {ver_len}"),
+            ));
         }
         let version = r.string(ver_len)?;
         if !version.starts_with("PKGV") {
@@ -77,13 +91,19 @@ impl PkgArchive {
         }
         let count = r.u32()? as usize;
         if count > (data.len() - r.pos) / MIN_ENTRY {
-            return Err(FormatError::corrupt(file, format!("{count} entries cannot fit in {} bytes", data.len())));
+            return Err(FormatError::corrupt(
+                file,
+                format!("{count} entries cannot fit in {} bytes", data.len()),
+            ));
         }
         let mut raw = Vec::with_capacity(count);
         for _ in 0..count {
             let name_len = r.u32()? as usize;
             if name_len > MAX_NAME {
-                return Err(FormatError::corrupt(file, format!("entry name of {name_len} bytes")));
+                return Err(FormatError::corrupt(
+                    file,
+                    format!("entry name of {name_len} bytes"),
+                ));
             }
             let name = r.string(name_len)?;
             let off = r.u32()? as usize;
@@ -98,14 +118,22 @@ impl PkgArchive {
             if start.checked_add(size).is_none_or(|end| end > data.len()) {
                 return Err(FormatError::corrupt(
                     file,
-                    format!("entry {name} ({size} bytes at {start}) runs past the end ({} bytes)", data.len()),
+                    format!(
+                        "entry {name} ({size} bytes at {start}) runs past the end ({} bytes)",
+                        data.len()
+                    ),
                 ));
             }
             let norm = normalize_path(&name);
             lower.insert(norm.to_ascii_lowercase(), (start, size));
             entries.insert(norm, (start, size));
         }
-        Ok(PkgArchive { version, data, entries, lower })
+        Ok(PkgArchive {
+            version,
+            data,
+            entries,
+            lower,
+        })
     }
 
     /// An entry's bytes. The path is normalized, and matched without

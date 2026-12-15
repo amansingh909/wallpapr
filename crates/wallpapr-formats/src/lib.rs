@@ -3,11 +3,12 @@
 
 pub mod error;
 pub mod material;
+pub mod particle;
 pub mod pkg;
 pub mod project;
-pub mod tex;
 pub mod props;
 pub mod scene;
+pub mod tex;
 pub mod util;
 pub mod value;
 pub mod vfs;

@@ -10,7 +10,6 @@ use serde_json::{Map, Value};
 use crate::props::{UserPropValue, UserProperties};
 use crate::util::{parse_vec2, parse_vec3, parse_vec4};
 
-
 /// User-property binding on a dynamic Wallpaper Engine scene/material value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserBinding {
@@ -162,9 +161,12 @@ impl FromWeValue for i32 {
         } else if let Some(b) = v.as_bool() {
             if b { 1 } else { 0 }
         } else if let Some(s) = v.as_str() {
-            s.trim()
-                .parse::<i32>()
-                .unwrap_or_else(|_| s.trim().parse::<f32>().map(|f| f as i32).unwrap_or(fallback))
+            s.trim().parse::<i32>().unwrap_or_else(|_| {
+                s.trim()
+                    .parse::<f32>()
+                    .map(|f| f as i32)
+                    .unwrap_or(fallback)
+            })
         } else {
             fallback
         }
@@ -182,8 +184,16 @@ impl FromWeValue for Vec2 {
         } else if let Some(f) = v.as_f64() {
             Vec2::splat(f as f32)
         } else if let Some(arr) = v.as_array() {
-            let x = arr.first().and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.x);
-            let y = arr.get(1).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.y);
+            let x = arr
+                .first()
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.x);
+            let y = arr
+                .get(1)
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.y);
             Vec2::new(x, y)
         } else {
             fallback
@@ -202,9 +212,21 @@ impl FromWeValue for Vec3 {
         } else if let Some(f) = v.as_f64() {
             Vec3::splat(f as f32)
         } else if let Some(arr) = v.as_array() {
-            let x = arr.first().and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.x);
-            let y = arr.get(1).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.y);
-            let z = arr.get(2).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.z);
+            let x = arr
+                .first()
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.x);
+            let y = arr
+                .get(1)
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.y);
+            let z = arr
+                .get(2)
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.z);
             Vec3::new(x, y, z)
         } else {
             fallback
@@ -223,10 +245,26 @@ impl FromWeValue for Vec4 {
         } else if let Some(f) = v.as_f64() {
             Vec4::splat(f as f32)
         } else if let Some(arr) = v.as_array() {
-            let x = arr.first().and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.x);
-            let y = arr.get(1).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.y);
-            let z = arr.get(2).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.z);
-            let w = arr.get(3).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(fallback.w);
+            let x = arr
+                .first()
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.x);
+            let y = arr
+                .get(1)
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.y);
+            let z = arr
+                .get(2)
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.z);
+            let w = arr
+                .get(3)
+                .and_then(|x| x.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(fallback.w);
             Vec4::new(x, y, z, w)
         } else {
             fallback
@@ -593,9 +631,12 @@ impl DynamicVal<ShaderValue> {
         };
         let ch_count = anim.channels.len();
         match base {
-            ShaderValue::Vec4(v) => {
-                ShaderValue::Vec4(Vec4::new(apply(0, v.x), apply(1, v.y), apply(2, v.z), apply(3, v.w)))
-            }
+            ShaderValue::Vec4(v) => ShaderValue::Vec4(Vec4::new(
+                apply(0, v.x),
+                apply(1, v.y),
+                apply(2, v.z),
+                apply(3, v.w),
+            )),
             ShaderValue::Vec3(v) => {
                 ShaderValue::Vec3(Vec3::new(apply(0, v.x), apply(1, v.y), apply(2, v.z)))
             }
@@ -603,7 +644,12 @@ impl DynamicVal<ShaderValue> {
             ShaderValue::Float(v) => match ch_count {
                 2 => ShaderValue::Vec2(Vec2::new(apply(0, v), apply(1, v))),
                 3 => ShaderValue::Vec3(Vec3::new(apply(0, v), apply(1, v), apply(2, v))),
-                4 => ShaderValue::Vec4(Vec4::new(apply(0, v), apply(1, v), apply(2, v), apply(3, v))),
+                4 => ShaderValue::Vec4(Vec4::new(
+                    apply(0, v),
+                    apply(1, v),
+                    apply(2, v),
+                    apply(3, v),
+                )),
                 _ => ShaderValue::Float(apply(0, v)),
             },
             ShaderValue::Int(i) => ShaderValue::Float(apply(0, i as f32)),
@@ -696,14 +742,12 @@ fn parse_user_binding(v: &Value) -> Option<UserBinding> {
     } else if let Some(obj) = v.as_object() {
         let name = obj.get("name").and_then(|n| n.as_str())?;
         if !name.is_empty() {
-            let condition = obj
-                .get("condition")
-                .and_then(|c| {
-                    c.as_str()
-                        .map(|s| s.to_string())
-                        .or_else(|| c.as_i64().map(|i| i.to_string()))
-                        .or_else(|| c.as_bool().map(|b| b.to_string()))
-                });
+            let condition = obj.get("condition").and_then(|c| {
+                c.as_str()
+                    .map(|s| s.to_string())
+                    .or_else(|| c.as_i64().map(|i| i.to_string()))
+                    .or_else(|| c.as_bool().map(|b| b.to_string()))
+            });
             return Some(UserBinding {
                 name: name.to_string(),
                 condition,
@@ -713,14 +757,9 @@ fn parse_user_binding(v: &Value) -> Option<UserBinding> {
     None
 }
 
-
 pub(crate) fn parse_texture_slots(arr: &[Value]) -> Vec<Option<String>> {
     arr.iter()
-        .map(|v| {
-            v.as_str()
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string())
-        })
+        .map(|v| v.as_str().filter(|s| !s.is_empty()).map(|s| s.to_string()))
         .collect()
 }
 
@@ -765,7 +804,8 @@ mod tests {
         assert_eq!(dv.resolve(&UserProperties::default()), 2.0);
 
         let c: Value =
-            serde_json::from_str(r#"{"user":{"name":"mode","condition":"3"},"value":2.0}"#).unwrap();
+            serde_json::from_str(r#"{"user":{"name":"mode","condition":"3"},"value":2.0}"#)
+                .unwrap();
         let dc = DynamicVal::<f32>::parse_json(Some(&c), 0.0);
         let mode = props(r#"{"general":{"properties":{"mode":{"type":"combo","value":1}}}}"#);
         assert_eq!(dc.resolve(&mode), 2.0);

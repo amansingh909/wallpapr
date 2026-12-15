@@ -27,14 +27,23 @@ pub enum FormatError {
 
 impl FormatError {
     pub(crate) fn corrupt(file: impl Into<String>, reason: impl Into<String>) -> Self {
-        Self::Corrupt { file: file.into(), reason: reason.into() }
+        Self::Corrupt {
+            file: file.into(),
+            reason: reason.into(),
+        }
     }
 
     pub(crate) fn io(file: impl Into<String>, source: std::io::Error) -> Self {
-        Self::Io { file: file.into(), source }
+        Self::Io {
+            file: file.into(),
+            source,
+        }
     }
 
     pub(crate) fn json(file: impl Into<String>, source: serde_json::Error) -> Self {
-        Self::Json { file: file.into(), source }
+        Self::Json {
+            file: file.into(),
+            source,
+        }
     }
 }

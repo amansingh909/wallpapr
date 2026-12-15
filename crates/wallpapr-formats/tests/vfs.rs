@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use wallpapr_formats::{FormatError, PkgArchive, Project, Vfs, infer_kind, WallpaperKind};
+use wallpapr_formats::{FormatError, PkgArchive, Project, Vfs, WallpaperKind, infer_kind};
 use wallpapr_testdata::{PHASE1, assets, require, wallpaper};
 
 /// Writes a `PKGV0006` archive holding the given entries.
@@ -39,14 +39,20 @@ fn project_json(dir: &Path, extra: &str) {
 
 #[test]
 fn infer_kind_table() {
-    assert_eq!(infer_kind(Some("scene"), "scene.json"), WallpaperKind::Scene);
+    assert_eq!(
+        infer_kind(Some("scene"), "scene.json"),
+        WallpaperKind::Scene
+    );
     assert_eq!(infer_kind(Some("Scene"), "x.json"), WallpaperKind::Scene);
     assert_eq!(infer_kind(None, "audiophile.json"), WallpaperKind::Scene);
     assert_eq!(infer_kind(None, "index.html"), WallpaperKind::Web);
     assert_eq!(infer_kind(None, "clip.MP4"), WallpaperKind::Video);
     assert_eq!(infer_kind(None, "sheep.exe"), WallpaperKind::Application);
     assert_eq!(infer_kind(Some("video"), "a.webm"), WallpaperKind::Video);
-    assert_eq!(infer_kind(None, "thing.xyz"), WallpaperKind::Other("xyz".into()));
+    assert_eq!(
+        infer_kind(None, "thing.xyz"),
+        WallpaperKind::Other("xyz".into())
+    );
 }
 
 #[test]
@@ -62,7 +68,10 @@ fn project_uses_file_field() {
 fn project_without_file_is_corrupt() {
     let tmp = tempfile::tempdir().unwrap();
     write(&tmp.path().join("project.json"), br#"{"type":"scene"}"#);
-    assert!(matches!(Project::load(tmp.path()), Err(FormatError::Corrupt { .. })));
+    assert!(matches!(
+        Project::load(tmp.path()),
+        Err(FormatError::Corrupt { .. })
+    ));
 }
 
 #[test]
@@ -95,7 +104,10 @@ fn pkg_truncated_never_panics() {
 fn pkg_entry_out_of_bounds() {
     let mut bytes = build_pkg(&[("a.txt", b"hello")]);
     bytes.truncate(bytes.len() - 2);
-    assert!(matches!(PkgArchive::from_bytes(bytes), Err(FormatError::Corrupt { .. })));
+    assert!(matches!(
+        PkgArchive::from_bytes(bytes),
+        Err(FormatError::Corrupt { .. })
+    ));
 }
 
 #[test]
@@ -104,7 +116,10 @@ fn pkg_absurd_count_is_corrupt() {
     bytes.extend_from_slice(&8u32.to_le_bytes());
     bytes.extend_from_slice(b"PKGV0006");
     bytes.extend_from_slice(&u32::MAX.to_le_bytes());
-    assert!(matches!(PkgArchive::from_bytes(bytes), Err(FormatError::Corrupt { .. })));
+    assert!(matches!(
+        PkgArchive::from_bytes(bytes),
+        Err(FormatError::Corrupt { .. })
+    ));
 }
 
 #[test]
@@ -114,7 +129,10 @@ fn vfs_order() {
     let assets_dir = tmp.path().join("assets");
     project_json(&wp, "");
     write(&wp.join("a.txt"), b"dir");
-    write(&wp.join("scene.pkg"), &build_pkg(&[("a.txt", b"pkg"), ("b.txt", b"pkg")]));
+    write(
+        &wp.join("scene.pkg"),
+        &build_pkg(&[("a.txt", b"pkg"), ("b.txt", b"pkg")]),
+    );
     write(&assets_dir.join("b.txt"), b"assets");
     write(&assets_dir.join("c.txt"), b"assets");
     let vfs = Vfs::new(&Project::load(&wp).unwrap(), Some(assets_dir)).unwrap();
@@ -147,7 +165,12 @@ fn vfs_path_normalization() {
     write(&wp.join("materials/a.tex"), b"tex");
     write(&assets_dir.join("shaders/common.h"), b"header");
     let vfs = Vfs::new(&Project::load(&wp).unwrap(), Some(assets_dir)).unwrap();
-    for p in ["\\materials\\a.tex", "/materials/a.tex", "./materials/a.tex", "materials//a.tex"] {
+    for p in [
+        "\\materials\\a.tex",
+        "/materials/a.tex",
+        "./materials/a.tex",
+        "materials//a.tex",
+    ] {
         assert_eq!(&*vfs.read(p).unwrap(), b"tex", "path {p}");
     }
     assert_eq!(vfs.read_string("Shaders/Common.h").unwrap(), "header");
@@ -194,7 +217,8 @@ fn phase1_scenes_open() {
         assert_eq!(project.kind, WallpaperKind::Scene, "{name}");
         let vfs = Vfs::new(&project, Some(assets_dir.clone())).unwrap();
         let text = vfs.read_string(&project.file).unwrap();
-        let _: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let _: serde_json::Value =
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
 
@@ -210,6 +234,9 @@ fn vfs_dependency_must_be_plain_name() {
         project_json(&x, &format!(r#","dependency":"{dep}""#));
         let project = Project::load(&x).unwrap();
         let vfs = Vfs::new(&project, None).unwrap();
-        assert!(!vfs.exists("secret.txt"), "dependency {dep:?} escaped the library folder");
+        assert!(
+            !vfs.exists("secret.txt"),
+            "dependency {dep:?} escaped the library folder"
+        );
     }
 }

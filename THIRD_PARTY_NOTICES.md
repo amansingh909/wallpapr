@@ -18,6 +18,7 @@ Files taken:
 - crates/wpe-formats/src/tex.rs -> crates/wallpapr-formats/src/tex.rs
 - crates/wpe-formats/src/scene.rs -> crates/wallpapr-formats/src/value.rs and scene.rs
 - crates/wpe-formats/src/material.rs -> crates/wallpapr-formats/src/material.rs
+- crates/wpe-formats/src/particle.rs -> crates/wallpapr-formats/src/particle.rs
 
 ```
 MIT License
@@ -50,6 +51,7 @@ Source: https://github.com/AkerimC/anima at commit 6162cad3a4be0fdafeaa5c470a254
 Files taken:
 
 - src/pkg.rs (the RG88 and R8 channel mapping) -> crates/wallpapr-formats/src/tex.rs
+- src/render/we_particle.rs (default values for missing particle fields) -> crates/wallpapr-formats/src/particle.rs
 
 ```
 MIT License

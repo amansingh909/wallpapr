@@ -40,7 +40,9 @@ fn add_folder(sources: &mut Vec<Source>, dir: &Path) -> Result<(), FormatError> 
         .map(|e| e.path())
         .filter(|p| {
             p.is_file()
-                && p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pkg"))
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("pkg"))
         })
         .collect();
     // scene.pkg first, the rest by name, so lookups are repeatable.

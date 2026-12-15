@@ -1,9 +1,9 @@
 // Ported from kabe crates/wpe-core/src/props.rs at d78c5a2 (MIT, see THIRD_PARTY_NOTICES.md), changed for Wallpapr.
 //! User properties from project.json and the conditions that test them.
 
-use std::collections::HashMap;
 use glam::{Vec2, Vec3};
 use serde_json::Value;
+use std::collections::HashMap;
 
 use crate::util::{parse_vec2, parse_vec3};
 
@@ -46,7 +46,9 @@ impl UserPropValue {
             Self::Bool(b) => *b,
             Self::Float(f) => *f != 0.0,
             Self::Int(i) => *i != 0,
-            Self::String(s) => matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"),
+            Self::String(s) => {
+                matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+            }
             Self::Color(c) => c.length_squared() > 0.0,
         }
     }
@@ -55,7 +57,13 @@ impl UserPropValue {
         match self {
             Self::Float(f) => *f,
             Self::Int(i) => *i as f32,
-            Self::Bool(b) => if *b { 1.0 } else { 0.0 },
+            Self::Bool(b) => {
+                if *b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             Self::String(s) => s.trim().parse().unwrap_or(0.0),
             Self::Color(c) => c.x,
         }
@@ -65,8 +73,17 @@ impl UserPropValue {
         match self {
             Self::Int(i) => *i as i32,
             Self::Float(f) => *f as i32,
-            Self::Bool(b) => if *b { 1 } else { 0 },
-            Self::String(s) => s.trim().parse::<i32>().unwrap_or_else(|_| s.trim().parse::<f32>().unwrap_or(0.0) as i32),
+            Self::Bool(b) => {
+                if *b {
+                    1
+                } else {
+                    0
+                }
+            }
+            Self::String(s) => s
+                .trim()
+                .parse::<i32>()
+                .unwrap_or_else(|_| s.trim().parse::<f32>().unwrap_or(0.0) as i32),
             Self::Color(c) => c.x as i32,
         }
     }
@@ -94,7 +111,13 @@ impl UserPropValue {
     pub fn as_string(&self) -> String {
         match self {
             Self::String(s) => s.clone(),
-            Self::Bool(b) => if *b { "true".into() } else { "false".into() },
+            Self::Bool(b) => {
+                if *b {
+                    "true".into()
+                } else {
+                    "false".into()
+                }
+            }
             Self::Float(f) => format!("{f}"),
             Self::Int(i) => format!("{i}"),
             Self::Color(c) => format!("{} {} {}", c.x, c.y, c.z),
@@ -109,7 +132,10 @@ impl UserPropValue {
                 } else if let Some(n) = v.as_i64() {
                     Self::Bool(n != 0)
                 } else if let Some(s) = v.as_str() {
-                    Self::Bool(matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true"))
+                    Self::Bool(matches!(
+                        s.trim().to_ascii_lowercase().as_str(),
+                        "1" | "true"
+                    ))
                 } else {
                     Self::Bool(false)
                 }
@@ -163,9 +189,10 @@ impl UserPropValue {
 
     pub fn from_override_str(kind: Option<&PropertyType>, raw: &str) -> Self {
         match kind {
-            Some(PropertyType::Bool) => {
-                Self::Bool(matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
-            }
+            Some(PropertyType::Bool) => Self::Bool(matches!(
+                raw.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes"
+            )),
             Some(PropertyType::Color) => Self::Color(parse_vec3(raw, Vec3::ONE)),
             Some(PropertyType::Slider) => Self::Float(raw.trim().parse().unwrap_or(0.0)),
             Some(PropertyType::Combo) => {

@@ -83,7 +83,10 @@ impl Project {
             .ok_or_else(|| FormatError::corrupt(&shown, "no \"file\" field"))?;
         let kind = infer_kind(json.get("type").and_then(Value::as_str), &file);
         let title = str_field("title").unwrap_or_else(|| {
-            dir.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string()
+            dir.file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string()
         });
         Ok(Project {
             dir: dir.to_path_buf(),

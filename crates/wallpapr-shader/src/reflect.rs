@@ -72,6 +72,9 @@ pub(crate) fn filter_active_lines(src: &str, combos: &[(String, i32)]) -> String
         }
     }
     fn eval_atom(expr: &str, lookup: &dyn Fn(&str) -> i32) -> i32 {
+        let Some(_depth) = crate::typefix::DepthGuard::enter() else {
+            return 0;
+        };
         let e = strip_outer_parens(expr);
         if let Some(rest) = e.strip_prefix('!') {
             return i32::from(eval_atom(rest, lookup) == 0);

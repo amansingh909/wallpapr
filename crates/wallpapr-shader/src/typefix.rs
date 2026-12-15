@@ -5,6 +5,36 @@
 
 use std::collections::HashMap;
 
+/// Deepest recursion the rewrite passes allow. Past it a pass leaves its
+/// input unchanged, so hostile nesting cannot exhaust the stack.
+pub(crate) const MAX_RECURSION: usize = 200;
+
+thread_local! {
+    static DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts one level of recursion while alive; `None` when too deep.
+pub(crate) struct DepthGuard;
+
+impl DepthGuard {
+    pub(crate) fn enter() -> Option<DepthGuard> {
+        DEPTH.with(|d| {
+            if d.get() >= MAX_RECURSION {
+                None
+            } else {
+                d.set(d.get() + 1);
+                Some(DepthGuard)
+            }
+        })
+    }
+}
+
+impl Drop for DepthGuard {
+    fn drop(&mut self) {
+        DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
 pub(crate) fn is_ident_start(c: u8) -> bool {
     // ASCII only: shader sources can contain UTF-8 comments, and treating
     // continuation bytes as letters would cut a slice inside a character.
@@ -474,6 +504,9 @@ pub(crate) fn infer_width(
     types: &HashMap<String, u8>,
     funcs: &HashMap<String, u8>,
 ) -> u8 {
+    let Some(_depth) = DepthGuard::enter() else {
+        return 0;
+    };
     let bytes = expr.as_bytes();
     let mut i = 0usize;
     let mut max_w = 0u8;
@@ -1110,6 +1143,9 @@ pub(crate) fn coerce_assignment_line(
     funcs: &HashMap<String, u8>,
     ints: &[String],
 ) -> String {
+    let Some(_depth) = DepthGuard::enter() else {
+        return raw.to_string();
+    };
     let code = strip_line_comment(raw);
     let trimmed = code.trim_start();
     if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -1284,6 +1320,9 @@ pub(crate) fn coerce_call_args(
     params: &HashMap<(String, usize), Vec<Vec<i8>>>,
     ints: &[String],
 ) -> String {
+    let Some(_depth) = DepthGuard::enter() else {
+        return src.to_string();
+    };
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len() + 64);
     let mut i = 0usize;

@@ -186,7 +186,7 @@ fn load_effect(ctx: &mut LoadCtx, eff: &ObjectEffect) -> anyhow::Result<Effect> 
     let fbos = data
         .fbos
         .iter()
-        .map(|f| (f.name.clone(), (f.scale.round() as i64).max(1) as u32))
+        .map(|f| (f.name.clone(), fbo_divisor(f.scale)))
         .collect();
     Ok(Effect {
         file: eff.file.clone(),
@@ -196,6 +196,16 @@ fn load_effect(ctx: &mut LoadCtx, eff: &ObjectEffect) -> anyhow::Result<Effect> 
         named: HashMap::new(),
         dims: (0, 0),
     })
+}
+
+/// An effect buffer's size divisor from its `scale`: at least 1, at most
+/// 4096, and 1 for values that are not numbers.
+pub(crate) fn fbo_divisor(scale: f32) -> u32 {
+    if scale.is_nan() {
+        1
+    } else {
+        scale.round().clamp(1.0, 4096.0) as u32
+    }
 }
 
 impl EffectChain {
@@ -481,4 +491,20 @@ fn run_effect(
         }
     }
     let _ = &e.file;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fbo_divisor;
+
+    #[test]
+    fn fbo_divisor_is_always_usable() {
+        assert_eq!(fbo_divisor(4.0), 4);
+        assert_eq!(fbo_divisor(1.0), 1);
+        assert_eq!(fbo_divisor(0.0), 1);
+        assert_eq!(fbo_divisor(-3.0), 1);
+        assert_eq!(fbo_divisor(f32::NAN), 1);
+        assert!(fbo_divisor(4_294_967_296.0) >= 1);
+        assert!(fbo_divisor(f32::INFINITY) >= 1);
+    }
 }

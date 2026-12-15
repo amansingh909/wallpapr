@@ -215,3 +215,20 @@ fn odd_sizes_render() {
     // The default framebuffer is never touched by offscreen rendering.
     unsafe { gl.gl().bind_framebuffer(glow::FRAMEBUFFER, None) };
 }
+
+#[test]
+fn three_d_models_are_reported_as_unsupported() {
+    require!(assets());
+    let gl = require!(context());
+    let project = Project::load(&require!(wallpaper("fantasticcar"))).unwrap();
+    let vfs = Vfs::new(&project, assets()).unwrap();
+    let err = match SceneRenderer::load(gl.gl(), &project, &vfs, &LoadOptions::default()) {
+        Ok(s) => {
+            let d = s.diagnostics().clone();
+            s.destroy(gl.gl());
+            panic!("a 3D scene loaded: {d:?}");
+        }
+        Err(e) => format!("{e:#}"),
+    };
+    assert!(err.contains("3D models"), "{err}");
+}

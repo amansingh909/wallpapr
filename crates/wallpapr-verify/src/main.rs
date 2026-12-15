@@ -1,7 +1,9 @@
 //! wallpapr-verify: offscreen renders and checks for Wallpapr.
 
+mod bench;
 mod compare;
 mod frames;
+mod report;
 mod sheet;
 
 use std::path::{Path, PathBuf};
@@ -48,6 +50,27 @@ enum Cmd {
     Check {
         #[arg(required = true)]
         wallpapers: Vec<String>,
+        #[arg(long)]
+        assets: Option<PathBuf>,
+    },
+    /// Load and render each wallpaper and report ok, skipped-pieces,
+    /// missing or failed; exits 1 if any is missing or failed.
+    Batch {
+        /// Test wallpaper names or folders. With none, every test wallpaper.
+        wallpapers: Vec<String>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        assets: Option<PathBuf>,
+        /// Save a PNG of each wallpaper that loads here.
+        #[arg(long)]
+        out_dir: Option<PathBuf>,
+    },
+    /// Time frames at 2560x1440 and 1920x1080.
+    Bench {
+        wallpaper: String,
+        #[arg(long, default_value_t = 300)]
+        frames: u64,
         #[arg(long)]
         assets: Option<PathBuf>,
     },
@@ -158,6 +181,82 @@ fn main() -> anyhow::Result<()> {
                 "{}",
                 serde_json::to_string_pretty(&diagnostics_json(&diag))?
             );
+        }
+        Cmd::Batch {
+            wallpapers,
+            json,
+            assets,
+            out_dir,
+        } => {
+            let names: Vec<String> = if wallpapers.is_empty() {
+                let base = std::env::var_os("WALLPAPR_TESTDATA")
+                    .context("no wallpapers given and WALLPAPR_TESTDATA is not set")?;
+                let mut all: Vec<String> = std::fs::read_dir(base)?
+                    .flatten()
+                    .filter(|e| e.path().join("project.json").is_file())
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect();
+                all.sort();
+                all
+            } else {
+                wallpapers
+            };
+            let gl = HeadlessGl::new(None)?;
+            let mut entries = Vec::new();
+            for w in &names {
+                let name = short_name(w);
+                let entry = match resolve_wallpaper(w) {
+                    Ok(dir) => report::run_one(
+                        &gl,
+                        &name,
+                        &dir,
+                        assets_dir(assets.clone()),
+                        out_dir.as_deref(),
+                    ),
+                    Err(e) => report::Entry {
+                        name,
+                        status: "failed",
+                        skipped: Vec::new(),
+                        missing: Vec::new(),
+                        error: Some(format!("{e:#}")),
+                        near_black: false,
+                        load_ms: 0.0,
+                        render_ms: 0.0,
+                        ssim: None,
+                        mad: None,
+                        reference: None,
+                    },
+                };
+                entries.push(entry);
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+            } else {
+                report::print_table(&entries);
+            }
+            if entries
+                .iter()
+                .any(|e| e.status == "missing" || e.status == "failed")
+            {
+                std::process::exit(1);
+            }
+        }
+        Cmd::Bench {
+            wallpaper,
+            frames,
+            assets,
+        } => {
+            let dir = resolve_wallpaper(&wallpaper)?;
+            let gl = HeadlessGl::new(None)?;
+            println!(
+                "{} on {} ({})",
+                short_name(&wallpaper),
+                gl.device().render_node.display(),
+                gl.device().driver
+            );
+            for (w, h, mean, p95) in bench::bench(&gl, &dir, assets_dir(assets), frames)? {
+                println!("{w}x{h}: mean {mean:.2} ms, p95 {p95:.2} ms over {frames} frames");
+            }
         }
         Cmd::Score { a, b } => {
             let s = compare::compare(&image::open(&a)?.to_rgba8(), &image::open(&b)?.to_rgba8());

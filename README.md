@@ -37,6 +37,23 @@ under `[env]`:
 | `WALLPAPR_REFS` | reference renders used by `wallpapr-verify check` |
 | `WALLPAPR_RESEARCH` | the folder with the reference renderer used to make those references |
 
+## Checking renders
+
+`wallpapr-verify` renders scenes offscreen on the GPU the desktop uses:
+
+| Command | What it does |
+|---|---|
+| `wallpapr-verify render <name> --out out.png` | renders 40 frames of the verify schedule and saves the last |
+| `wallpapr-verify check <name>...` | compares each render with its reference image and fails on a mismatch |
+| `wallpapr-verify batch [<name>...] [--json]` | loads and renders each wallpaper and reports ok, skipped pieces, missing files or failure |
+| `wallpapr-verify bench <name>` | times frames at 2560x1440 and 1920x1080 |
+| `wallpapr-verify sheet <name>... --out sheet.png` | puts the preview, the reference and Wallpapr's render side by side |
+| `wallpapr-verify score a.png b.png` | scores two images with the check's metric |
+
+`scripts/make-refs.sh` makes reference images with another open source
+player, run in a sandbox. A `<name>` is looked up in `WALLPAPR_TESTDATA`;
+a folder path works too.
+
 ## License
 
 MIT. See `LICENSE`. Code ported from other MIT projects is listed in

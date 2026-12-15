@@ -7,6 +7,7 @@ pub mod sim;
 use std::collections::HashMap;
 
 use glam::Mat4;
+use wallpapr_formats::material::MaterialData;
 use wallpapr_formats::particle::{ParticleDef, ParticleRenderer};
 use wallpapr_formats::scene::SceneObject;
 use wallpapr_formats::{UserPropValue, UserProperties};
@@ -98,6 +99,26 @@ impl ParticleSystem {
             }
             _ => String::new(),
         };
+        // A missing material or texture is an error here, where anima would
+        // quietly draw plain shapes, so the problem shows in diagnostics.
+        {
+            use anyhow::Context as _;
+            let material = MaterialData::parse(&ctx.vfs.read(&def.material)?)
+                .with_context(|| def.material.clone())?;
+            if let Some(pass) = material.passes.first() {
+                let refract = pass.combos.get("REFRACT").is_some_and(|v| *v != 0);
+                let wanted = pass
+                    .textures
+                    .iter()
+                    .take(if refract { 2 } else { 1 })
+                    .flatten();
+                for t in wanted.filter(|t| !t.starts_with("_rt_")) {
+                    ctx.cache
+                        .get(ctx.gl, ctx.vfs, ctx.caps, t)
+                        .with_context(|| format!("texture {t}"))?;
+                }
+            }
+        }
         let kind = ParticleKind::from_hint(&format!("{} {path}", obj.name));
         let props = props_json(ctx.props);
         let emitter = Emitter::from_we_preset(

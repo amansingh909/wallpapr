@@ -10,6 +10,7 @@ description = "Renders Wallpapr scenes offscreen and checks them against referen
 [dependencies]
 wallpapr-formats.workspace = true
 wallpapr-render.workspace = true
+glow.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 image.workspace = true

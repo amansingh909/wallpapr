@@ -20,6 +20,8 @@ fn context() -> Option<HeadlessGl> {
 /// A wallpaper folder with one particle object using `def_json`.
 fn particle_wallpaper(dir: &Path, def_json: &str) {
     std::fs::create_dir_all(dir.join("particles")).unwrap();
+    std::fs::create_dir_all(dir.join("materials")).unwrap();
+    std::fs::write(dir.join("materials/dot.json"), r#"{"passes":[{"shader":"genericparticle","blending":"translucent","textures":["util/white"]}]}"#).unwrap();
     std::fs::write(
         dir.join("project.json"),
         r#"{"type":"scene","file":"scene.json","title":"p"}"#,
@@ -34,7 +36,10 @@ fn particle_wallpaper(dir: &Path, def_json: &str) {
     .unwrap();
 }
 
-fn load(gl: &HeadlessGl, dir: &Path) -> (ParticleSystem, Vec<wallpapr_render::Skipped>) {
+fn try_load(
+    gl: &HeadlessGl,
+    dir: &Path,
+) -> anyhow::Result<(ParticleSystem, Vec<wallpapr_render::Skipped>)> {
     let project = Project::load(dir).unwrap();
     let vfs = Vfs::new(&project, None).unwrap();
     let scene = Scene::parse(&vfs.read("scene.json").unwrap()).unwrap();
@@ -53,10 +58,14 @@ fn load(gl: &HeadlessGl, dir: &Path) -> (ParticleSystem, Vec<wallpapr_render::Sk
         props: &project.properties,
     };
     let world = Mat4::from_translation(glam::Vec3::new(960.0, 540.0, 0.0));
-    ParticleSystem::load(&mut ctx, obj, &def, world, None).unwrap()
+    ParticleSystem::load(&mut ctx, obj, &def, world, None)
 }
 
-const SIMPLE: &str = r#"{"material":"materials/none.json","maxcount":100,
+fn load(gl: &HeadlessGl, dir: &Path) -> (ParticleSystem, Vec<wallpapr_render::Skipped>) {
+    try_load(gl, dir).unwrap()
+}
+
+const SIMPLE: &str = r#"{"material":"materials/dot.json","maxcount":100,
     "emitter":[{"name":"sphererandom","rate":10,"distancemax":50}],
     "initializer":[{"name":"lifetimerandom","min":1,"max":1},{"name":"sizerandom","min":10,"max":20},
                    {"name":"velocityrandom","min":"-20 -20 0","max":"20 20 0"}],
@@ -114,4 +123,25 @@ fn unknown_pieces_are_reported() {
         "{skipped:?}"
     );
     sys.destroy(gl.gl());
+}
+
+#[test]
+fn missing_particle_material_is_an_error() {
+    let gl = require!(context());
+    let tmp = tempfile::tempdir().unwrap();
+    particle_wallpaper(
+        tmp.path(),
+        &SIMPLE.replace("materials/dot.json", "materials/nope.json"),
+    );
+    let err = match try_load(&gl, tmp.path()) {
+        Ok(_) => panic!("loaded without its material"),
+        Err(e) => e,
+    };
+    let missing = err.chain().any(|c| {
+        matches!(
+            c.downcast_ref::<wallpapr_formats::FormatError>(),
+            Some(wallpapr_formats::FormatError::Missing { .. })
+        )
+    });
+    assert!(missing, "{err:#}");
 }

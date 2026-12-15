@@ -32,6 +32,9 @@ impl ImageLayer {
     ) -> anyhow::Result<(ImageLayer, Vec<crate::Skipped>)> {
         use anyhow::Context as _;
         let vfs = ctx.vfs;
+        if img.model_path.to_ascii_lowercase().ends_with(".mdl") {
+            anyhow::bail!("{}: 3D models are not supported yet", img.model_path);
+        }
         let model = ModelData::parse(&vfs.read(&img.model_path)?)
             .with_context(|| img.model_path.clone())?;
         let material = MaterialData::parse(&vfs.read(&model.material)?)

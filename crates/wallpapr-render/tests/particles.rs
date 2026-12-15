@@ -145,3 +145,36 @@ fn missing_particle_material_is_an_error() {
     });
     assert!(missing, "{err:#}");
 }
+
+#[test]
+fn diagnostics_match_what_the_simulator_runs() {
+    let gl = require!(context());
+    let tmp = tempfile::tempdir().unwrap();
+    let def = SIMPLE
+        .replace(
+            r#"{"name":"alphafade"}"#,
+            r#"{"name":"alphafade"},{"name":"collisionplane"},{"name":"collisionsphere"}"#,
+        )
+        .replace(
+            r#"{"name":"lifetimerandom","min":1,"max":1}"#,
+            r#"{"name":"lifetimerandom","min":1,"max":1},{"name":"hsvcolorrandom"}"#,
+        )
+        .replace(
+            r#""renderer":[{"name":"sprite"}]"#,
+            r#""renderer":[{"name":"rope"}]"#,
+        );
+    particle_wallpaper(tmp.path(), &def);
+    let (sys, skipped) = load(&gl, tmp.path());
+    let text = format!("{skipped:?}");
+    assert!(
+        text.contains("collisionplane"),
+        "the simulator ignores collisionplane: {text}"
+    );
+    for runs in ["collisionsphere", "hsvcolorrandom", "rope"] {
+        assert!(
+            !text.contains(runs),
+            "{runs} runs in the simulator but was reported: {text}"
+        );
+    }
+    sys.destroy(gl.gl());
+}

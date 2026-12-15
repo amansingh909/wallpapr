@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use glam::Mat4;
 use wallpapr_formats::material::MaterialData;
-use wallpapr_formats::particle::{ParticleDef, ParticleRenderer};
+use wallpapr_formats::particle::ParticleDef;
 use wallpapr_formats::scene::SceneObject;
 use wallpapr_formats::{UserPropValue, UserProperties};
 
@@ -59,25 +59,41 @@ pub fn affine(m: Mat4) -> Affine {
 }
 
 /// Pieces of a particle file the simulator does not run, for diagnostics.
+/// Names are checked against the lists the simulator's parser matches, so
+/// the report and the simulation cannot drift apart.
 fn unsupported(def: &ParticleDef) -> Vec<String> {
-    let mut out: Vec<String> = def.unknown_pieces().collect();
-    for (i, e) in def.emitters.iter().enumerate().skip(1) {
-        out.push(format!(
-            "emitter {} ({}): only the first emitter runs",
-            i + 1,
-            e.name()
-        ));
+    let mut out = Vec::new();
+    for (key, kind, known) in [
+        ("emitter", "emitter", sim::EMITTERS),
+        ("initializer", "initializer", sim::INITIALIZERS),
+        ("operator", "operator", sim::OPERATORS),
+        ("renderer", "renderer", sim::RENDERERS),
+    ] {
+        for (i, piece) in def
+            .raw
+            .get(key)
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let name = piece
+                .get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !known.contains(&name.as_str()) {
+                out.push(format!("{kind} {name}"));
+            } else if key == "emitter" && i > 0 {
+                out.push(format!(
+                    "emitter {} ({name}): only the first emitter runs",
+                    i + 1
+                ));
+            }
+        }
     }
     if !def.children.is_empty() {
         out.push(format!("{} child systems", def.children.len()));
-    }
-    for r in &def.renderers {
-        if matches!(
-            r,
-            ParticleRenderer::Rope { .. } | ParticleRenderer::RopeTrail { .. }
-        ) {
-            out.push(format!("renderer {}: drawn as sprites", r.name()));
-        }
     }
     out
 }

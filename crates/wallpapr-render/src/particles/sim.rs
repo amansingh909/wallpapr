@@ -24,6 +24,41 @@ pub struct SpritesheetMeta {
 /// A rope node: age, position, size, color, alpha and uv rect.
 type RopeNode = (f32, [f32; 2], f32, [f32; 3], f32, [f32; 4]);
 
+/// Emitter names the parser below acts on (any other name runs as a sphere).
+pub const EMITTERS: &[&str] = &["sphererandom", "boxrandom", "layerimage"];
+/// Initializer names the parser below acts on.
+pub const INITIALIZERS: &[&str] = &[
+    "lifetimerandom",
+    "sizerandom",
+    "velocityrandom",
+    "turbulentvelocityrandom",
+    "colorrandom",
+    "hsvcolorrandom",
+    "alpharandom",
+    "rotationrandom",
+    "angularvelocityrandom",
+    "mapsequencearoundcontrolpoint",
+    "mapsequencebetweencontrolpoints",
+];
+/// Operator names the parser below acts on.
+pub const OPERATORS: &[&str] = &[
+    "movement",
+    "alphafade",
+    "sizechange",
+    "alphachange",
+    "colorchange",
+    "oscillateposition",
+    "oscillatealpha",
+    "oscillatesize",
+    "turbulence",
+    "angularmovement",
+    "controlpointattract",
+    "vortex",
+    "collisionsphere",
+];
+/// Renderer names the parser below acts on (any other name draws sprites).
+pub const RENDERERS: &[&str] = &["sprite", "spritetrail", "ropetrail", "rope"];
+
 fn read_scene_text(vfs: &Vfs, path: &str) -> Option<String> {
     vfs.read_string(path).ok()
 }

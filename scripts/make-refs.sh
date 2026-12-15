@@ -57,7 +57,10 @@ for name in "$@"; do
         status=1
         continue
     fi
-    # Copy the bytes rather than moving the file anima made.
+    # Copy the bytes rather than moving the file anima made. No sandboxed
+    # process can swap the file after the check: the sandbox has its own PID
+    # namespace (--unshare-pid, --die-with-parent), so everything in it is
+    # gone once anima's verify returns.
     cat -- "${pngs[0]}" > "$dest/$name.png"
     rm -rf -- "$dump" "$log"
     echo "$name -> $dest/$name.png"

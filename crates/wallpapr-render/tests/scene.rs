@@ -1,0 +1,217 @@
+use std::path::Path;
+
+use glow::HasContext;
+use wallpapr_formats::{Project, Vfs};
+use wallpapr_render::camera::{Rect, cover_rect};
+use wallpapr_render::egl::HeadlessGl;
+use wallpapr_render::gl::Canvas;
+use wallpapr_render::{Frame, LoadOptions, SceneRenderer};
+use wallpapr_testdata::{assets, require, wallpaper};
+
+#[test]
+fn cover_rect_cases() {
+    let close = |a: Rect, b: Rect| {
+        (a.x - b.x).abs() < 1e-3
+            && (a.y - b.y).abs() < 1e-3
+            && (a.w - b.w).abs() < 1e-3
+            && (a.h - b.h).abs() < 1e-3
+    };
+    let r = cover_rect((2560.0, 1080.0), (1920, 1080));
+    assert!(
+        close(
+            r,
+            Rect {
+                x: 320.0,
+                y: 0.0,
+                w: 1920.0,
+                h: 1080.0
+            }
+        ),
+        "{r:?}"
+    );
+    let r = cover_rect((2560.0, 1080.0), (2560, 1440));
+    assert!(
+        close(
+            r,
+            Rect {
+                x: 320.0,
+                y: 0.0,
+                w: 1920.0,
+                h: 1080.0
+            }
+        ),
+        "{r:?}"
+    );
+    let r = cover_rect((1920.0, 1080.0), (1920, 1080));
+    assert!(
+        close(
+            r,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 1920.0,
+                h: 1080.0
+            }
+        ),
+        "{r:?}"
+    );
+    let r = cover_rect((1920.0, 1080.0), (1080, 1920));
+    assert!(
+        close(
+            r,
+            Rect {
+                x: 656.25,
+                y: 0.0,
+                w: 607.5,
+                h: 1080.0
+            }
+        ),
+        "{r:?}"
+    );
+    let r = cover_rect((1920.0, 1080.0), (3840, 1080));
+    assert!(
+        close(
+            r,
+            Rect {
+                x: 0.0,
+                y: 270.0,
+                w: 1920.0,
+                h: 540.0
+            }
+        ),
+        "{r:?}"
+    );
+    let r = cover_rect((2560.0, 1080.0), (1, 1));
+    assert!(r.w > 0.0 && r.h > 0.0, "{r:?}");
+}
+
+/// A frame from the verify schedule.
+fn frame(i: u64, w: u32, h: u32) -> Frame {
+    let t = i as f64 * 0.25;
+    let fx = (i as f32 * 0.2).fract();
+    Frame {
+        width: w,
+        height: h,
+        time: t,
+        delta: 1.0 / 30.0,
+        frame: i,
+        mouse: [w as f32 * (0.25 + 0.5 * fx), h as f32 * 0.5],
+    }
+}
+
+/// Renders `frames` frames of a wallpaper folder into a w x h canvas.
+fn render(
+    gl: &HeadlessGl,
+    dir: &Path,
+    w: u32,
+    h: u32,
+    frames: u64,
+    opts: &LoadOptions,
+) -> (image::RgbaImage, wallpapr_render::Diagnostics) {
+    let project = Project::load(dir).unwrap();
+    let vfs = Vfs::new(&project, assets()).unwrap();
+    let mut scene = SceneRenderer::load(gl.gl(), &project, &vfs, opts).unwrap();
+    let target = Canvas::new(gl.gl(), w, h, false).unwrap();
+    for i in 0..frames {
+        scene
+            .render(gl.gl(), &frame(i, w, h), Some(target.fbo))
+            .unwrap();
+    }
+    let img = gl.read_rgba(Some(target.fbo), w, h);
+    let diag = scene.diagnostics().clone();
+    scene.destroy(gl.gl());
+    target.destroy(gl.gl());
+    (img, diag)
+}
+
+fn lit_fraction(img: &image::RgbaImage) -> f32 {
+    let lit = img
+        .pixels()
+        .filter(|p| p.0[..3].iter().copied().max().unwrap_or(0) > 8)
+        .count();
+    lit as f32 / (img.width() * img.height()) as f32
+}
+
+fn context() -> Option<HeadlessGl> {
+    HeadlessGl::new(None)
+        .map_err(|e| println!("skipped: no GL context ({e})"))
+        .ok()
+}
+
+#[test]
+fn image_only_scenes_render() {
+    require!(assets());
+    let gl = require!(context());
+    for name in ["beach", "deep_space", "eagleflag"] {
+        let dir = require!(wallpaper(name));
+        let (img, diag) = render(&gl, &dir, 1280, 720, 40, &LoadOptions::default());
+        assert_eq!(gl.error(), None, "{name}");
+        assert!(diag.skipped.is_empty(), "{name}: {:?}", diag.skipped);
+        assert!(diag.layers > 0, "{name}");
+        let lit = lit_fraction(&img);
+        assert!(lit > 0.5, "{name}: only {lit} of the pixels are lit");
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let p = e.path();
+        let dest = to.join(e.file_name());
+        if p.is_dir() {
+            copy_dir(&p, &dest);
+        } else {
+            std::fs::copy(&p, &dest).unwrap();
+        }
+    }
+}
+
+#[test]
+fn broken_shader_is_skipped() {
+    require!(assets());
+    let gl = require!(context());
+    let src = require!(wallpaper("beach"));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("beach");
+    copy_dir(&src, &dir);
+    // Point one image material at a shader that does not exist.
+    let mut broken = None;
+    for e in std::fs::read_dir(dir.join("materials")).unwrap().flatten() {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "json") {
+            let text = std::fs::read_to_string(&p).unwrap();
+            if text.contains("\"flowimage\"") {
+                std::fs::write(&p, text.replacen("\"flowimage\"", "\"doesnotexist\"", 1)).unwrap();
+                broken = Some(p);
+                break;
+            }
+        }
+    }
+    assert!(broken.is_some(), "no flowimage material in beach");
+    let (img, diag) = render(&gl, &dir, 640, 360, 4, &LoadOptions::default());
+    assert_eq!(gl.error(), None);
+    assert_eq!(diag.skipped.len(), 1, "{:?}", diag.skipped);
+    assert!(
+        diag.skipped[0].reason.contains("doesnotexist"),
+        "{:?}",
+        diag.skipped
+    );
+    assert!(lit_fraction(&img) > 0.5);
+}
+
+#[test]
+fn odd_sizes_render() {
+    require!(assets());
+    let gl = require!(context());
+    let dir = require!(wallpaper("gtr"));
+    let opts = LoadOptions {
+        max_particles: Some(0),
+    };
+    for (w, h) in [(1, 1), (2560, 1440)] {
+        let (img, _) = render(&gl, &dir, w, h, 2, &opts);
+        assert_eq!(img.dimensions(), (w, h));
+        assert_eq!(gl.error(), None, "{w}x{h}");
+    }
+    // The default framebuffer is never touched by offscreen rendering.
+    unsafe { gl.gl().bind_framebuffer(glow::FRAMEBUFFER, None) };
+}

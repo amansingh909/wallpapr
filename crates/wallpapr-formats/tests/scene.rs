@@ -108,3 +108,18 @@ fn phase1_shader_names() {
         assert_eq!(got, want, "{name}");
     }
 }
+
+#[test]
+fn user_shader_values_parse() {
+    let m = MaterialData::parse(
+        br#"{"passes":[{"shader":"flag","usershadervalues":{"flagcolor1":"color2"}}]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        m.passes[0]
+            .usershadervalues
+            .get("flagcolor1")
+            .map(String::as_str),
+        Some("color2")
+    );
+}

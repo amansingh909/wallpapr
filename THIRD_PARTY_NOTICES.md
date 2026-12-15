@@ -55,6 +55,8 @@ Files taken:
 - src/render/we_effect.rs (shader prelude, include expansion, preprocessing, type fixes, varying and uniform reconciliation, combo and uniform parsing, and 10 tests) -> crates/wallpapr-shader/src/
 - src/render/gl.rs (Program) -> crates/wallpapr-render/src/gl/program.rs
 - src/render/we_effect.rs (Canvas and the quad layout) -> crates/wallpapr-render/src/gl/canvas.rs and quad.rs
+- src/render/scene.rs (local transform order, parent chains, default origin, alignment) -> crates/wallpapr-render/src/transform.rs
+- src/render/we_effect.rs (engine uniform names and values, constant lookup rules, built-in util textures) -> crates/wallpapr-render/src/material.rs and textures.rs
 
 ```
 MIT License

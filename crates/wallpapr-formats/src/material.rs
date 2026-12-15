@@ -107,6 +107,8 @@ pub struct MaterialPass {
     pub usertextures: Vec<Option<Value>>,
     pub combos: HashMap<String, i32>,
     pub constantshadervalues: HashMap<String, DynamicVal<ShaderValue>>,
+    /// User property name to the material key it sets.
+    pub usershadervalues: HashMap<String, String>,
 }
 
 /// Parsed Wallpaper Engine material (`materials/*.json`).
@@ -178,6 +180,15 @@ impl MaterialData {
                         .unwrap_or_default(),
                     combos: parse_combos(pobj.get("combos")),
                     constantshadervalues: parse_shader_constants(pobj.get("constantshadervalues")),
+                    usershadervalues: pobj
+                        .get("usershadervalues")
+                        .and_then(|v| v.as_object())
+                        .map(|o| {
+                            o.iter()
+                                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 });
             }
         }

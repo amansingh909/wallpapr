@@ -53,6 +53,8 @@ Files taken:
 - src/pkg.rs (the RG88 and R8 channel mapping) -> crates/wallpapr-formats/src/tex.rs
 - src/render/we_particle.rs (default values for missing particle fields) -> crates/wallpapr-formats/src/particle.rs
 - src/render/we_effect.rs (shader prelude, include expansion, preprocessing, type fixes, varying and uniform reconciliation, combo and uniform parsing, and 10 tests) -> crates/wallpapr-shader/src/
+- src/render/gl.rs (Program) -> crates/wallpapr-render/src/gl/program.rs
+- src/render/we_effect.rs (Canvas and the quad layout) -> crates/wallpapr-render/src/gl/canvas.rs and quad.rs
 
 ```
 MIT License

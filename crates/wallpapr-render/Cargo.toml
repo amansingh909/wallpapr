@@ -5,8 +5,22 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
+description = "Draws Wallpaper Engine scenes with OpenGL ES 3"
 
 [dependencies]
+wallpapr-formats.workspace = true
+wallpapr-shader.workspace = true
+glow.workspace = true
+khronos-egl.workspace = true
+libloading.workspace = true
+image.workspace = true
+glam.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+bytemuck.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 wallpapr-testdata.workspace = true
+tempfile.workspace = true

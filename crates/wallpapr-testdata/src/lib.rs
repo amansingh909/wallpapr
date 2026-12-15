@@ -7,6 +7,28 @@ use std::path::PathBuf;
 /// The five scenes phase 1 must render.
 pub const PHASE1: [&str; 5] = ["gtr", "itachi_old", "beach", "deep_space", "eagleflag"];
 
+/// The eight scenes phase 2 adds: everything anima draws.
+pub const PHASE2: [&str; 8] = [
+    "itachi_fuji",
+    "dino_run",
+    "razer_bedroom",
+    "razer_vortex",
+    "shimmering_particles",
+    "retro",
+    "demon_core",
+    "neon_sunset",
+];
+
+/// The six full 3D scenes left for phase 5.
+pub const PHASE5: [&str; 6] = [
+    "arsenal",
+    "dna_fragment",
+    "fantasticcar",
+    "ricepod",
+    "audiophile",
+    "techno",
+];
+
 fn from_env(var: &str) -> Option<PathBuf> {
     let p = PathBuf::from(std::env::var_os(var)?);
     p.exists().then_some(p)

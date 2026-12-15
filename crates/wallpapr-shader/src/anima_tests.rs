@@ -185,3 +185,29 @@ fn prelude_smoothstep_uses_hermite_interpolation_without_edge_order_ub() {
     assert!(PRELUDE.contains("float t = clamp((x - a) / (b - a), 0.0, 1.0);"));
     assert!(!PRELUDE.contains(": smoothstep(a, b, x)"));
 }
+
+// Wallpapr's own tests for the same pipeline.
+
+#[test]
+fn undefined_condition_names_keep_ifdef_false() {
+    let frag = "#if FOO\nuniform float g_A;\n#endif\n#ifdef FOO\nTHIS_WOULD_NOT_COMPILE\n#endif\n#if defined(FOO) || BAR\nALSO_BAD\n#endif\nvoid main() { gl_FragColor = vec4(1.0); }\n";
+    let out = preprocess(frag, false, &[]);
+    assert!(
+        !out.contains("#define FOO"),
+        "FOO must stay undefined for #ifdef: {out}"
+    );
+    assert!(
+        out.contains("#if 0\n"),
+        "a bare undefined name reads as 0: {out}"
+    );
+    assert!(out.contains("#ifdef FOO"), "{out}");
+    assert!(out.contains("#if defined(FOO) || 0"), "{out}");
+}
+
+#[test]
+fn int_assigned_to_frag_color_component_is_floatified() {
+    let frag = "void main() {\n    gl_FragColor.rgb = vec3(1.0);\n    gl_FragColor.a = 1;\n}\n";
+    let out = preprocess(frag, false, &[]);
+    assert!(out.contains("fragColor.a = 1.0;"), "{out}");
+    assert_eq!(out.matches("out vec4 fragColor;").count(), 1, "{out}");
+}

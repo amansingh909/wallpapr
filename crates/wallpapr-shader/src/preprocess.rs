@@ -264,6 +264,10 @@ pub(crate) fn preprocess(src: &str, vertex: bool, combos: &[(String, i32)]) -> S
         src = replace_word(&src, "varying", "in");
         src = replace_word(&src, "attribute", "in");
         src = src.replace("gl_FragColor", "fragColor");
+        // Declare the output up front so the type passes know it is a vec4.
+        if !src.contains("out vec4 fragColor") && !src.contains("out highp vec4 fragColor") {
+            src = format!("out vec4 fragColor;\n{src}");
+        }
     }
     src = src.replace("texture2D(", "texture(");
     // `sample` and `input` are reserved words in GLSL ES 3.00 but common local
@@ -395,13 +399,68 @@ pub(crate) fn preprocess(src: &str, vertex: bool, combos: &[(String, i32)]) -> S
             }
         }
     }
-    for name in condition_macros(&src) {
-        if !defined.iter().any(|n| n == &name) {
-            out.push_str(&format!("#define {name} 0\n"));
-            defined.push(name);
-        }
+    // Rewriting the `#if` lines instead of defining the names keeps
+    // `#ifdef NAME` and `defined(NAME)` false for them.
+    let undefined: Vec<String> = condition_macros(&src)
+        .into_iter()
+        .filter(|name| !defined.iter().any(|n| n == name))
+        .collect();
+    if !undefined.is_empty() {
+        src = src
+            .lines()
+            .map(|line| zero_undefined_names(line, &undefined))
+            .collect::<Vec<_>>()
+            .join("\n");
     }
     out.push_str(&src);
+    out
+}
+
+/// In an `#if` or `#elif` line, replaces each of `names` with `0`, except
+/// where it is the operand of `defined`.
+fn zero_undefined_names(line: &str, names: &[String]) -> String {
+    let t = line.trim_start();
+    let Some(prefix_len) = ["#if ", "#elif "]
+        .iter()
+        .find(|p| t.starts_with(**p))
+        .map(|p| p.len())
+    else {
+        return line.to_string();
+    };
+    let head = line.len() - t.len() + prefix_len;
+    let (keep, expr) = line.split_at(head);
+    let bytes = expr.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    out.push_str(keep);
+    let mut i = 0;
+    let mut after_defined = false;
+    while i < bytes.len() {
+        if is_ident_start(bytes[i]) {
+            let start = i;
+            while i < bytes.len() && is_ident_char(bytes[i]) {
+                i += 1;
+            }
+            let word = &expr[start..i];
+            if word == "defined" {
+                after_defined = true;
+                out.push_str(word);
+                continue;
+            }
+            if !after_defined && names.iter().any(|n| n == word) {
+                out.push('0');
+            } else {
+                out.push_str(word);
+            }
+            after_defined = false;
+        } else {
+            let c = bytes[i] as char;
+            if !(c == '(' || c.is_whitespace()) {
+                after_defined = false;
+            }
+            out.push(c);
+            i += 1;
+        }
+    }
     out
 }
 

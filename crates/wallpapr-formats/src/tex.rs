@@ -13,8 +13,13 @@ use crate::error::FormatError;
 
 /// Largest width or height accepted.
 pub const MAX_DIM: u32 = 16384;
-/// Largest unpacked mipmap accepted.
+/// Largest unpacked mipmap accepted, and the largest RGBA image
+/// [`TexFile::rgba8`] will produce.
 pub const MAX_UNPACKED: usize = 256 << 20;
+/// Largest total of all of image 0's unpacked mipmaps.
+pub const MAX_TOTAL: usize = 512 << 20;
+/// Most mipmaps per image: a 16384 texture has 15 levels.
+pub const MAX_MIPS: u32 = 16;
 const MAX_FRAMES: u32 = 4096;
 const FILE: &str = "texture";
 
@@ -216,8 +221,12 @@ impl TexFile {
         };
 
         let mut mipmaps = Vec::new();
+        let mut total = 0usize;
         for image in 0..image_count {
             let mip_count = r.u32()?;
+            if mip_count > MAX_MIPS {
+                return Err(corrupt(format!("{mip_count} mipmaps")));
+            }
             for _ in 0..mip_count {
                 if container == 4 && encoded_format == 35 {
                     r.bytes(8)?;
@@ -238,7 +247,7 @@ impl TexFile {
                     0 => raw.to_vec(),
                     1 => {
                         let size = nonneg(unpacked, "unpacked size")?;
-                        if size > MAX_UNPACKED {
+                        if size > MAX_UNPACKED || total + size > MAX_TOTAL {
                             return Err(corrupt(format!("unpacked size {size} is over the limit")));
                         }
                         if payload == TexPayload::Raw && size != format.data_size(w, h) {
@@ -252,6 +261,10 @@ impl TexFile {
                 };
                 if payload == TexPayload::Raw && data.len() < format.data_size(w, h) {
                     return Err(corrupt(format!("{w}x{h} {format:?} mipmap has only {} bytes", data.len())));
+                }
+                total += data.len();
+                if total > MAX_TOTAL {
+                    return Err(corrupt("mipmaps are over the size limit"));
                 }
                 mipmaps.push(TexMipmap { width: w, height: h, data });
             }
@@ -315,12 +328,23 @@ impl TexFile {
         let m = self.mipmaps.get(mip).ok_or_else(|| corrupt(format!("no mipmap {mip}")))?;
         match self.payload {
             TexPayload::Video => Err(corrupt("video textures have no still image")),
-            TexPayload::EncodedImage => image::load_from_memory(&m.data)
-                .map(|i| i.to_rgba8())
-                .map_err(|e| corrupt(format!("embedded image: {e}"))),
+            TexPayload::EncodedImage => {
+                let mut limits = image::Limits::default();
+                limits.max_image_width = Some(MAX_DIM);
+                limits.max_image_height = Some(MAX_DIM);
+                limits.max_alloc = Some(MAX_UNPACKED as u64);
+                let mut reader = image::ImageReader::new(std::io::Cursor::new(&m.data))
+                    .with_guessed_format()
+                    .map_err(|e| corrupt(format!("embedded image: {e}")))?;
+                reader.limits(limits);
+                reader.decode().map(|i| i.to_rgba8()).map_err(|e| corrupt(format!("embedded image: {e}")))
+            }
             TexPayload::Raw => {
                 let (w, h) = (m.width, m.height);
                 let px = w as usize * h as usize;
+                if px * 4 > MAX_UNPACKED {
+                    return Err(corrupt(format!("{w}x{h} is too large to decode on the CPU")));
+                }
                 let out = match self.format {
                     TexFormat::Rgba8888 => m.data[..px * 4].to_vec(),
                     TexFormat::Rg88 => m.data[..px * 2].chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),

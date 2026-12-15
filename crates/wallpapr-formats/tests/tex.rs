@@ -163,3 +163,55 @@ fn phase1_textures_parse() {
         assert!(formats.contains(f), "no {f} texture seen in {formats:?}");
     }
 }
+
+/// Like `build_tex` with several mipmaps, each LZ4 packed.
+fn build_tex_mips(format: u32, w: u32, h: u32, mips: &[(u32, u32, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"TEXV0005\0TEXI0001\0");
+    for v in [format, 0, w, h, w, h, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(b"TEXB0003\0");
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&(-1i32).to_le_bytes());
+    out.extend_from_slice(&(mips.len() as u32).to_le_bytes());
+    for (mw, mh, pixels) in mips {
+        let packed = lz4_flex::block::compress(pixels);
+        for v in [*mw, *mh, 1] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&(pixels.len() as i32).to_le_bytes());
+        out.extend_from_slice(&(packed.len() as i32).to_le_bytes());
+        out.extend_from_slice(&packed);
+    }
+    out
+}
+
+#[test]
+fn too_many_mipmaps_rejected() {
+    let px = [1u8, 2, 3, 4];
+    let mips: Vec<(u32, u32, &[u8])> = (0..40).map(|_| (1, 1, &px[..])).collect();
+    let r = TexFile::parse(&build_tex_mips(0, 1, 1, &mips));
+    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+}
+
+#[test]
+fn total_unpacked_size_is_capped() {
+    // Three 200 MiB mipmaps of zeros pack to a few MiB but would unpack to 600 MiB.
+    let zeros = vec![0u8; 8192 * 6400 * 4];
+    let mips = [(8192, 6400, &zeros[..]), (8192, 6400, &zeros[..]), (8192, 6400, &zeros[..])];
+    let bytes = build_tex_mips(0, 8192, 6400, &mips);
+    drop(zeros);
+    let r = TexFile::parse(&bytes);
+    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+}
+
+#[test]
+fn huge_decode_is_refused() {
+    // A 16384x16384 DXT1 texture is 128 MiB packed but 1 GiB as RGBA.
+    let blocks = vec![0u8; 4096 * 4096 * 8];
+    let tex = TexFile::parse(&build_tex_mips(7, 16384, 16384, &[(16384, 16384, &blocks[..])])).unwrap();
+    drop(blocks);
+    let r = tex.rgba8(0);
+    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+}

@@ -1,0 +1,12 @@
+[package]
+name = "wallpapr-shader"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+wallpapr-testdata.workspace = true

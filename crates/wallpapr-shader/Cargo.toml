@@ -5,8 +5,12 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
+description = "Translates Wallpaper Engine shaders to GLSL ES 3.00"
 
 [dependencies]
+serde_json.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 wallpapr-testdata.workspace = true
+wallpapr-formats.workspace = true

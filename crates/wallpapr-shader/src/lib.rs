@@ -72,6 +72,42 @@ pub enum ShaderError {
     Syntax { shader: String, detail: String },
 }
 
+/// Deepest bracket nesting accepted. The rewrite passes recurse on
+/// brackets, so a limit keeps a hostile shader from exhausting the stack.
+pub const MAX_NESTING: usize = 64;
+
+/// Refuses text whose `(` or `[` nesting goes past [`MAX_NESTING`].
+fn check_nesting(name: &str, text: &str) -> Result<(), ShaderError> {
+    let mut depth = 0usize;
+    for b in text.bytes() {
+        match b {
+            b'(' | b'[' => {
+                depth += 1;
+                if depth > MAX_NESTING {
+                    return Err(ShaderError::Syntax {
+                        shader: name.to_string(),
+                        detail: format!("brackets nest deeper than {MAX_NESTING}"),
+                    });
+                }
+            }
+            b')' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Expands one stage's includes and checks its nesting.
+fn expand_checked(
+    name: &str,
+    text: &str,
+    include: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, ShaderError> {
+    let out = expand_includes(text, include)?;
+    check_nesting(name, &out)?;
+    Ok(out)
+}
+
 fn check(src: &ShaderSource) -> Result<(), ShaderError> {
     for (stage, text) in [("vertex", src.vertex), ("fragment", src.fragment)] {
         if !text.contains("main") {
@@ -188,8 +224,8 @@ pub fn active_uniforms(
     include: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Vec<UniformSpec>, ShaderError> {
     let list = combo_list(combos);
-    let vert = expand_includes(src.vertex, include)?;
-    let frag = expand_includes(src.fragment, include)?;
+    let vert = expand_checked(src.name, src.vertex, include)?;
+    let frag = expand_checked(src.name, src.fragment, include)?;
     let merged = merge_uniforms(
         parse_uniforms(&filter_active_lines(&frag, &list)),
         parse_uniforms(&filter_active_lines(&vert, &list)),
@@ -207,8 +243,8 @@ pub fn reflect(
     src: &ShaderSource,
     include: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Reflection, ShaderError> {
-    let vert = expand_includes(src.vertex, include)?;
-    let frag = expand_includes(src.fragment, include)?;
+    let vert = expand_checked(src.name, src.vertex, include)?;
+    let frag = expand_checked(src.name, src.fragment, include)?;
     let mut combo_defaults = BTreeMap::new();
     for (k, v) in parse_combo_defaults(&vert)
         .into_iter()
@@ -247,8 +283,12 @@ pub fn translate(
 ) -> Result<(String, String), ShaderError> {
     check(src)?;
     let list = combo_list(combos);
-    let vs = preprocess(&expand_includes(src.vertex, include)?, true, &list);
-    let fs = preprocess(&expand_includes(src.fragment, include)?, false, &list);
+    let vs = preprocess(&expand_checked(src.name, src.vertex, include)?, true, &list);
+    let fs = preprocess(
+        &expand_checked(src.name, src.fragment, include)?,
+        false,
+        &list,
+    );
     let (vs, fs) = typefix::reconcile_varyings(&vs, &fs);
     let fs = typefix::demote_unmatched_inputs(&vs, &fs);
     let (vs, fs) = typefix::reconcile_uniforms(&vs, &fs);

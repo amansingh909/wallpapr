@@ -40,10 +40,14 @@ pub fn missing_cell() -> RgbaImage {
 }
 
 /// Reads a wallpaper's preview image (the first frame of a GIF).
+/// Only a plain relative path inside the wallpaper folder is read.
 pub fn load_preview(dir: &Path, preview: Option<&str>) -> Option<RgbaImage> {
-    let name = preview?;
-    let path = dir.join(name);
-    image::open(&path).ok().map(|i| i.to_rgba8())
+    let rel = Path::new(preview?);
+    let plain = rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !plain {
+        return None;
+    }
+    image::open(dir.join(rel)).ok().map(|i| i.to_rgba8())
 }
 
 /// Stacks rows of cells with a small gap.
@@ -87,5 +91,23 @@ mod tests {
         let rows = vec![vec![missing_cell(), missing_cell(), missing_cell()]; 2];
         let sheet = assemble(&rows);
         assert_eq!(sheet.dimensions(), (3 * CELL_W + 2 * GAP, 2 * CELL_H + GAP));
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn preview_outside_the_folder_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wp = tmp.path().join("wp");
+        std::fs::create_dir_all(&wp).unwrap();
+        RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255])).save(tmp.path().join("outside.png")).unwrap();
+        RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255])).save(wp.join("preview.png")).unwrap();
+        assert!(load_preview(&wp, Some("preview.png")).is_some());
+        assert!(load_preview(&wp, Some("../outside.png")).is_none());
+        let abs = tmp.path().join("outside.png");
+        assert!(load_preview(&wp, Some(abs.to_str().unwrap())).is_none());
     }
 }

@@ -38,25 +38,28 @@ for name in "$@"; do
         status=1
         continue
     fi
-    dump="$WALLPAPR_RESEARCH/out/tmp/refs-$name-f$frames-$$"
-    rm -rf "$dump"
-    mkdir -p "$dump"
+    # anima can write anywhere under out/, so the dump folder gets an
+    # unpredictable name and the log stays outside what anima can write.
+    mkdir -p "$WALLPAPR_RESEARCH/out/tmp"
+    dump=$(mktemp -d "$WALLPAPR_RESEARCH/out/tmp/refs-$name-f$frames-XXXXXXXX")
+    log=$(mktemp "${TMPDIR:-/tmp}/wallpapr-refs-$name-XXXXXXXX.log")
     if ! "$sandbox" "$anima" verify --kind scene --dir "$dir" --width 1280 --height 720 \
-        --frames "$frames" --dump-dir "$dump" > "$dump.log" 2>&1; then
-        echo "$name: anima verify failed, see $dump.log" >&2
+        --frames "$frames" --dump-dir "$dump" > "$log" 2>&1; then
+        echo "$name: anima verify failed, see $log" >&2
         status=1
         continue
     fi
     shopt -s nullglob
     pngs=("$dump"/*.png)
     shopt -u nullglob
-    if [[ ${#pngs[@]} -ne 1 ]]; then
-        echo "$name: expected one PNG from anima, got ${#pngs[@]} (log: $dump.log)" >&2
+    if [[ ${#pngs[@]} -ne 1 || -L "${pngs[0]}" || ! -f "${pngs[0]}" ]]; then
+        echo "$name: expected one regular PNG from anima in $dump (log: $log)" >&2
         status=1
         continue
     fi
-    mv "${pngs[0]}" "$dest/$name.png"
-    rm -rf "$dump" "$dump.log"
+    # Copy the bytes rather than moving the file anima made.
+    cat -- "${pngs[0]}" > "$dest/$name.png"
+    rm -rf -- "$dump" "$log"
     echo "$name -> $dest/$name.png"
 done
 exit $status

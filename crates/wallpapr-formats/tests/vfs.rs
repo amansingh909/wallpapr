@@ -197,3 +197,19 @@ fn phase1_scenes_open() {
         let _: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
+
+#[test]
+fn vfs_dependency_must_be_plain_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let outside = tmp.path().join("outside");
+    write(&outside.join("secret.txt"), b"secret");
+    project_json(&outside, "");
+    let lib = tmp.path().join("lib");
+    for dep in ["../outside", "/etc", "a/b", "..\\\\outside", ".."] {
+        let x = lib.join("X");
+        project_json(&x, &format!(r#","dependency":"{dep}""#));
+        let project = Project::load(&x).unwrap();
+        let vfs = Vfs::new(&project, None).unwrap();
+        assert!(!vfs.exists("secret.txt"), "dependency {dep:?} escaped the library folder");
+    }
+}

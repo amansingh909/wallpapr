@@ -52,6 +52,22 @@ fn add_folder(sources: &mut Vec<Source>, dir: &Path) -> Result<(), FormatError> 
     Ok(())
 }
 
+/// The folder of a dependency wallpaper: a sibling of `dir` named by a
+/// plain folder name. Names with separators or `..` are refused so a
+/// project file cannot point outside the wallpaper library.
+fn dependency_dir(dir: &Path, dep: &str) -> Option<PathBuf> {
+    let plain = !dep.is_empty()
+        && dep != "."
+        && dep != ".."
+        && !dep.contains(['/', '\\', ':'])
+        && Path::new(dep).components().count() == 1;
+    if !plain {
+        return None;
+    }
+    let cand = dir.parent()?.join(dep);
+    cand.is_dir().then_some(cand)
+}
+
 impl Vfs {
     /// Builds the lookup for a project. `assets` is the Wallpaper Engine
     /// assets folder, if there is one.
@@ -59,10 +75,9 @@ impl Vfs {
         let mut sources = Vec::new();
         add_folder(&mut sources, &project.dir)?;
         if let Some(dep) = &project.dependency {
-            let dep_dir = project.dir.parent().map(|p| p.join(dep));
-            match dep_dir {
-                Some(d) if d.is_dir() => add_folder(&mut sources, &d)?,
-                _ => tracing::warn!(dependency = %dep, "dependency wallpaper folder not found"),
+            match dependency_dir(&project.dir, dep) {
+                Some(d) => add_folder(&mut sources, &d)?,
+                None => tracing::warn!(dependency = %dep, "dependency wallpaper folder not usable"),
             }
         }
         if let Some(a) = assets {

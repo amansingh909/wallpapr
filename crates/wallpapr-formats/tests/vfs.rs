@@ -240,3 +240,28 @@ fn vfs_dependency_must_be_plain_name() {
         );
     }
 }
+
+#[test]
+fn vfs_finds_mixed_case_files_on_disk() {
+    let tmp = tempfile::tempdir().unwrap();
+    let wp = tmp.path().join("wp");
+    let assets_dir = tmp.path().join("assets");
+    project_json(&wp, "");
+    write(&wp.join("Materials/Sky.tex"), b"sky");
+    write(&assets_dir.join("Shaders/GenericImage.frag"), b"frag");
+    let vfs = Vfs::new(&Project::load(&wp).unwrap(), Some(assets_dir)).unwrap();
+    for p in [
+        "Materials/Sky.tex",
+        "materials/sky.tex",
+        "MATERIALS/SKY.TEX",
+        "\\materials\\Sky.tex",
+    ] {
+        assert_eq!(&*vfs.read(p).unwrap(), b"sky", "{p}");
+        assert!(vfs.exists(p), "{p}");
+    }
+    assert_eq!(
+        vfs.read_string("shaders/genericimage.frag").unwrap(),
+        "frag"
+    );
+    assert!(!vfs.exists("materials/sky.tex/extra"));
+}

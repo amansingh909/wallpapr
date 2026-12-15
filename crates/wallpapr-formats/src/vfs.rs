@@ -3,7 +3,10 @@
 //! it depends on and the Wallpaper Engine assets folder.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use crate::error::FormatError;
 use crate::pkg::PkgArchive;
@@ -30,6 +33,8 @@ impl Source {
 #[derive(Debug)]
 pub struct Vfs {
     sources: Vec<Source>,
+    /// Directory listings read while matching names without regard to case.
+    listings: Mutex<HashMap<PathBuf, Vec<OsString>>>,
 }
 
 fn add_folder(sources: &mut Vec<Source>, dir: &Path) -> Result<(), FormatError> {
@@ -71,6 +76,32 @@ fn dependency_dir(dir: &Path, dep: &str) -> Option<PathBuf> {
 }
 
 impl Vfs {
+    /// A file under `dir` named `norm`: as given, lowercased, then matching
+    /// each path part without regard to letter case (Wallpaper Engine
+    /// content is made on Windows, where case does not matter).
+    fn find_file(&self, dir: &Path, norm: &str, lower: &str) -> Option<PathBuf> {
+        for cand in [norm, lower] {
+            let p = dir.join(cand);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        let mut cur = dir.to_path_buf();
+        let mut listings = self.listings.lock().unwrap_or_else(|e| e.into_inner());
+        for part in norm.split('/') {
+            let names = listings.entry(cur.clone()).or_insert_with(|| {
+                std::fs::read_dir(&cur)
+                    .map(|rd| rd.flatten().map(|e| e.file_name()).collect())
+                    .unwrap_or_default()
+            });
+            let found = names
+                .iter()
+                .find(|n| n.to_str().is_some_and(|n| n.eq_ignore_ascii_case(part)))?;
+            cur = cur.join(found);
+        }
+        cur.is_file().then_some(cur)
+    }
+
     /// Builds the lookup for a project. `assets` is the Wallpaper Engine
     /// assets folder, if there is one.
     pub fn new(project: &Project, assets: Option<PathBuf>) -> Result<Vfs, FormatError> {
@@ -87,7 +118,10 @@ impl Vfs {
             sources.push(Source::Dir(a));
             sources.push(Source::Dir(zcompat));
         }
-        Ok(Vfs { sources })
+        Ok(Vfs {
+            sources,
+            listings: Mutex::new(HashMap::new()),
+        })
     }
 
     /// Reads a file. Paths are normalized; each place is tried with the
@@ -100,13 +134,10 @@ impl Vfs {
             for src in &self.sources {
                 match src {
                     Source::Dir(dir) => {
-                        for cand in [&norm, &lower] {
-                            let p = dir.join(cand);
-                            if p.is_file() {
-                                let bytes = std::fs::read(&p)
-                                    .map_err(|e| FormatError::io(p.display().to_string(), e))?;
-                                return Ok(Cow::Owned(bytes));
-                            }
+                        if let Some(p) = self.find_file(dir, &norm, &lower) {
+                            let bytes = std::fs::read(&p)
+                                .map_err(|e| FormatError::io(p.display().to_string(), e))?;
+                            return Ok(Cow::Owned(bytes));
                         }
                     }
                     Source::Pkg(_, archive) => {
@@ -137,7 +168,7 @@ impl Vfs {
         }
         let lower = norm.to_ascii_lowercase();
         self.sources.iter().any(|src| match src {
-            Source::Dir(dir) => dir.join(&norm).is_file() || dir.join(&lower).is_file(),
+            Source::Dir(dir) => self.find_file(dir, &norm, &lower).is_some(),
             Source::Pkg(_, a) => a.get(&norm).is_some(),
         })
     }

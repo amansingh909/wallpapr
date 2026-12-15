@@ -267,6 +267,14 @@ impl TexFile {
                     0 => raw.to_vec(),
                     1 => {
                         let size = nonneg(unpacked, "unpacked size")?;
+                        // LZ4 expands at most 255 times, so a claim beyond that is false
+                        // and must not cause an allocation the file cannot fill.
+                        if size > raw.len().saturating_mul(255).saturating_add(16) {
+                            return Err(corrupt(format!(
+                                "{} packed bytes cannot unpack to {size}",
+                                raw.len()
+                            )));
+                        }
                         if size > MAX_UNPACKED || total + size > MAX_TOTAL {
                             return Err(corrupt(format!("unpacked size {size} is over the limit")));
                         }

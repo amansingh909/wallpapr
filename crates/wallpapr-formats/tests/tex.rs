@@ -340,3 +340,28 @@ fn sprite_frames_are_fractions_of_the_image() {
         "{last:?}"
     );
 }
+
+#[test]
+fn lz4_size_is_bounded_by_the_packed_size() {
+    // 100 bytes of packed data claiming to unpack to a 200 MiB mipmap.
+    let (w, h) = (8192u32, 6400u32);
+    let mut out = Vec::new();
+    out.extend_from_slice(b"TEXV0005\0TEXI0001\0");
+    for v in [0, 0, w, h, w, h, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(b"TEXB0003\0");
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&(-1i32).to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    for v in [w, h, 1, w * h * 4, 100] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&[0x1f; 100]);
+    match TexFile::parse(&out) {
+        Err(FormatError::Corrupt { reason, .. }) => {
+            assert!(reason.contains("cannot unpack"), "{reason}")
+        }
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}

@@ -29,6 +29,10 @@ else
     dest="$WALLPAPR_REFS/anima-f$frames"
 fi
 mkdir -p "$dest"
+if [[ -L "$dest" ]]; then
+    echo "$dest is a symbolic link; refusing to write references through it" >&2
+    exit 1
+fi
 
 status=0
 for name in "$@"; do
@@ -61,7 +65,10 @@ for name in "$@"; do
     # process can swap the file after the check: the sandbox has its own PID
     # namespace (--unshare-pid, --die-with-parent), so everything in it is
     # gone once anima's verify returns.
-    cat -- "${pngs[0]}" > "$dest/$name.png"
+    # Replace the reference without following anything planted at its path:
+    # noclobber opens it with O_EXCL, which fails on an existing link.
+    rm -f -- "$dest/$name.png"
+    (set -C; cat -- "${pngs[0]}" > "$dest/$name.png")
     rm -rf -- "$dump" "$log"
     echo "$name -> $dest/$name.png"
 done

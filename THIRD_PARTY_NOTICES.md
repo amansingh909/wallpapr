@@ -16,6 +16,8 @@ Files taken:
 - crates/wpe-core/src/project.rs -> crates/wallpapr-formats/src/project.rs
 - crates/wpe-core/src/vfs.rs -> crates/wallpapr-formats/src/pkg.rs and vfs.rs
 - crates/wpe-formats/src/tex.rs -> crates/wallpapr-formats/src/tex.rs
+- crates/wpe-formats/src/scene.rs -> crates/wallpapr-formats/src/value.rs and scene.rs
+- crates/wpe-formats/src/material.rs -> crates/wallpapr-formats/src/material.rs
 
 ```
 MIT License

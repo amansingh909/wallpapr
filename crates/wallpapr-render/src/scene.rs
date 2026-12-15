@@ -421,58 +421,64 @@ impl SceneRenderer {
                 let sy = world.y_axis.truncate().length().max(1e-6);
                 let cw = (size.x * sx * ppw).ceil().clamp(1.0, 4096.0) as u32;
                 let ch = (size.y * sy * ppw).ceil().clamp(1.0, 4096.0) as u32;
-                let a = self.pool.take(gl, cw, ch, false)?;
-                let b = self.pool.take(gl, cw, ch, false)?;
-                a.clear(gl, [0.0; 4]);
-                let fill = Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
-                let content = DrawUniforms {
-                    mvp: fill,
-                    model: Mat4::IDENTITY,
-                    view_proj: fill,
-                    target_size: (cw, ch),
-                    ..base
-                };
-                draw_pass(
-                    gl,
-                    &mut self.layers[li].pass,
-                    content,
-                    frame_copy,
-                    (w, h),
-                    Blend::Replace,
-                    &self.layer_quad,
+                let (layers, props, scene_canvas, composite, layer_quad, ortho) = (
+                    &mut self.layers,
                     &self.props,
+                    &self.scene_canvas,
+                    &mut self.composite,
+                    &self.layer_quad,
+                    self.ortho,
                 );
-                let mut canvases = LayerCanvases { a, b };
-                let inputs = EffectInputs {
-                    time: frame.time as f32,
-                    delta: frame.delta as f32,
-                    daytime,
-                    mouse: pointer,
-                    projection_inverse: Mat4::from_scale(glam::Vec3::new(
-                        self.ortho.x / size.x.max(1.0),
-                        self.ortho.y / size.y.max(1.0),
-                        1.0,
-                    )),
-                };
-                let props = &self.props;
-                if let Some(chain) = self.layers[li].effects.as_mut() {
-                    chain.apply(gl, &inputs, &mut canvases, props)?;
-                }
-                let scene_canvas = self.scene_canvas.as_ref().unwrap();
-                scene_canvas.bind(gl);
-                self.layers[li].pass.blend.apply(gl);
-                // SAFETY: a context is current; the canvas texture is alive.
-                unsafe {
-                    gl.active_texture(glow::TEXTURE0);
-                    gl.bind_texture(glow::TEXTURE_2D, Some(canvases.a.tex));
-                }
-                self.composite.bind(gl);
-                self.composite.set_i32(gl, "u_tex", 0);
-                self.composite
-                    .set_mat4(gl, "u_mvp", &(view_proj * model).to_cols_array());
-                self.layer_quad.draw(gl);
-                self.pool.give(canvases.a);
-                self.pool.give(canvases.b);
+                // The pool takes both canvases back even when an effect fails.
+                self.pool.with_pair(gl, cw, ch, |a, b| {
+                    a.clear(gl, [0.0; 4]);
+                    let fill = Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
+                    let content = DrawUniforms {
+                        mvp: fill,
+                        model: Mat4::IDENTITY,
+                        view_proj: fill,
+                        target_size: (cw, ch),
+                        ..base
+                    };
+                    draw_pass(
+                        gl,
+                        &mut layers[li].pass,
+                        content,
+                        frame_copy,
+                        (w, h),
+                        Blend::Replace,
+                        layer_quad,
+                        props,
+                    );
+                    let mut canvases = LayerCanvases { a, b };
+                    let inputs = EffectInputs {
+                        time: frame.time as f32,
+                        delta: frame.delta as f32,
+                        daytime,
+                        mouse: pointer,
+                        projection_inverse: Mat4::from_scale(glam::Vec3::new(
+                            ortho.x / size.x.max(1.0),
+                            ortho.y / size.y.max(1.0),
+                            1.0,
+                        )),
+                    };
+                    if let Some(chain) = layers[li].effects.as_mut() {
+                        chain.apply(gl, &inputs, &mut canvases, props)?;
+                    }
+                    let scene_canvas = scene_canvas.as_ref().unwrap();
+                    scene_canvas.bind(gl);
+                    layers[li].pass.blend.apply(gl);
+                    // SAFETY: a context is current; the canvas texture is alive.
+                    unsafe {
+                        gl.active_texture(glow::TEXTURE0);
+                        gl.bind_texture(glow::TEXTURE_2D, Some(canvases.a.tex));
+                    }
+                    composite.bind(gl);
+                    composite.set_i32(gl, "u_tex", 0);
+                    composite.set_mat4(gl, "u_mvp", &(view_proj * model).to_cols_array());
+                    layer_quad.draw(gl);
+                    Ok(())
+                })?;
             } else {
                 self.scene_canvas.as_ref().unwrap().bind(gl);
                 let blend = self.layers[li].pass.blend;

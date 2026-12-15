@@ -174,6 +174,34 @@ impl CanvasPool {
         self.free.push(canvas);
     }
 
+    /// Lends two canvases of one size to `f` and takes both back, whether
+    /// `f` succeeds or not.
+    pub fn with_pair<T>(
+        &mut self,
+        gl: &glow::Context,
+        w: u32,
+        h: u32,
+        f: impl FnOnce(&mut Canvas, &mut Canvas) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let mut a = self.take(gl, w, h, false)?;
+        let mut b = match self.take(gl, w, h, false) {
+            Ok(b) => b,
+            Err(e) => {
+                self.give(a);
+                return Err(e);
+            }
+        };
+        let result = f(&mut a, &mut b);
+        self.give(a);
+        self.give(b);
+        result
+    }
+
+    /// Canvases waiting for reuse.
+    pub fn free_count(&self) -> usize {
+        self.free.len()
+    }
+
     /// Frees every pooled canvas.
     pub fn destroy(self, gl: &glow::Context) {
         for c in self.free {

@@ -30,9 +30,9 @@ pub struct EffectInputs {
 
 /// The layer's two canvases. The current picture is in `a` before and
 /// after [`EffectChain::apply`].
-pub struct LayerCanvases {
-    pub a: Canvas,
-    pub b: Canvas,
+pub struct LayerCanvases<'a> {
+    pub a: &'a mut Canvas,
+    pub b: &'a mut Canvas,
 }
 
 struct Pass {
@@ -305,7 +305,7 @@ impl EffectChain {
         &mut self,
         gl: &glow::Context,
         inputs: &EffectInputs,
-        canvases: &mut LayerCanvases,
+        canvases: &mut LayerCanvases<'_>,
         props: &UserProperties,
     ) -> anyhow::Result<()> {
         let (w, h) = (canvases.a.w, canvases.a.h);
@@ -322,8 +322,8 @@ impl EffectChain {
                 e,
                 quad,
                 inputs,
-                &canvases.a,
-                &canvases.b,
+                canvases.a,
+                canvases.b,
                 self.white.as_deref(),
                 self.transparent.as_deref(),
                 props,

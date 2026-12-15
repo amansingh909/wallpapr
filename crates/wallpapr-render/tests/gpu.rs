@@ -212,3 +212,21 @@ fn texture_names_with_capitals_are_found() {
         assert!(cache.get(gl.gl(), &vfs, &caps, name).is_ok(), "{name}");
     }
 }
+
+#[test]
+fn canvas_pair_returns_to_the_pool_on_error() {
+    if !has_intel_node() {
+        println!("skipped: no Intel render node");
+        return;
+    }
+    let gl = HeadlessGl::new(None).unwrap();
+    let mut pool = wallpapr_render::gl::CanvasPool::default();
+    let r: anyhow::Result<()> =
+        pool.with_pair(gl.gl(), 16, 8, |_a, _b| anyhow::bail!("effect failed"));
+    assert!(r.is_err());
+    assert_eq!(pool.free_count(), 2, "both canvases go back to the pool");
+    let ok: anyhow::Result<u32> = pool.with_pair(gl.gl(), 16, 8, |a, _b| Ok(a.w));
+    assert_eq!(ok.unwrap(), 16);
+    assert_eq!(pool.free_count(), 2, "reused, not reallocated");
+    pool.destroy(gl.gl());
+}

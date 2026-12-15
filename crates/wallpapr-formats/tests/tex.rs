@@ -215,3 +215,48 @@ fn huge_decode_is_refused() {
     let r = tex.rgba8(0);
     assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
 }
+
+/// A texture whose single mipmap is an encoded image file.
+fn build_encoded_tex(w: u32, h: u32, file: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"TEXV0005\0TEXI0001\0");
+    for v in [0, 0, w, h, w, h, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(b"TEXB0003\0");
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&13i32.to_le_bytes()); // an encoded PNG
+    out.extend_from_slice(&1u32.to_le_bytes());
+    for v in [w, h, 0, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&(file.len() as i32).to_le_bytes());
+    out.extend_from_slice(file);
+    out
+}
+
+#[test]
+fn huge_embedded_image_is_refused() {
+    // A grayscale PNG is 1 byte a pixel when decoded but 4 as RGBA.
+    let (w, h) = (16384u32, 8192u32);
+    let mut png = Vec::new();
+    image::GrayImage::new(w, h)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let tex = TexFile::parse(&build_encoded_tex(w, h, &png)).unwrap();
+    let r = tex.rgba8(0);
+    assert!(matches!(r, Err(FormatError::Corrupt { .. })), "{:?}", r.map(|_| ()));
+}
+
+#[test]
+fn embedded_png_decodes() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(3, 2, image::Rgba([9, 8, 7, 6]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let tex = TexFile::parse(&build_encoded_tex(3, 2, &png)).unwrap();
+    assert!(matches!(tex.payload, TexPayload::EncodedImage));
+    let img = tex.rgba8(0).unwrap();
+    assert_eq!(img.dimensions(), (3, 2));
+    assert_eq!(img.get_pixel(2, 1).0, [9, 8, 7, 6]);
+}

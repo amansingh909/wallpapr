@@ -333,9 +333,17 @@ impl TexFile {
                 limits.max_image_width = Some(MAX_DIM);
                 limits.max_image_height = Some(MAX_DIM);
                 limits.max_alloc = Some(MAX_UNPACKED as u64);
-                let mut reader = image::ImageReader::new(std::io::Cursor::new(&m.data))
-                    .with_guessed_format()
-                    .map_err(|e| corrupt(format!("embedded image: {e}")))?;
+                let open = || {
+                    image::ImageReader::new(std::io::Cursor::new(&m.data))
+                        .with_guessed_format()
+                        .map_err(|e| corrupt(format!("embedded image: {e}")))
+                };
+                // The RGBA result, not just the decoder's own buffer, must fit.
+                let (w, h) = open()?.into_dimensions().map_err(|e| corrupt(format!("embedded image: {e}")))?;
+                if w as usize * h as usize * 4 > MAX_UNPACKED {
+                    return Err(corrupt(format!("embedded {w}x{h} image is too large to decode")));
+                }
+                let mut reader = open()?;
                 reader.limits(limits);
                 reader.decode().map(|i| i.to_rgba8()).map_err(|e| corrupt(format!("embedded image: {e}")))
             }

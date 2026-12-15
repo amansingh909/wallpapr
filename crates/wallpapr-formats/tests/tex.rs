@@ -107,6 +107,26 @@ fn material_textures(json: &serde_json::Value) -> Vec<String> {
     out
 }
 
+/// Every file name a wallpaper holds, loose or inside `scene.pkg`.
+fn wallpaper_files(dir: &std::path::Path) -> Vec<String> {
+    fn walk(base: &std::path::Path, d: &std::path::Path, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(base, &p, out);
+            } else {
+                out.push(p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    if let Ok(pkg) = PkgArchive::open(&dir.join("scene.pkg")) {
+        out.extend(pkg.names().map(String::from));
+    }
+    out
+}
+
 #[test]
 fn phase1_textures_parse() {
     let assets_dir = require!(assets());
@@ -116,11 +136,11 @@ fn phase1_textures_parse() {
         let dir = require!(wallpaper(name));
         let project = Project::load(&dir).unwrap();
         let vfs = Vfs::new(&project, Some(assets_dir.clone())).unwrap();
-        let pkg = PkgArchive::open(&dir.join("scene.pkg")).unwrap();
-        let mut paths: BTreeSet<String> = pkg.names().filter(|n| n.ends_with(".tex")).map(String::from).collect();
+        let files = wallpaper_files(&dir);
+        let mut paths: BTreeSet<String> = files.iter().filter(|n| n.ends_with(".tex")).cloned().collect();
         // Textures the materials pull from the assets folder.
-        for m in pkg.names().filter(|n| n.starts_with("materials/") && n.ends_with(".json")) {
-            let json: serde_json::Value = serde_json::from_slice(pkg.get(m).unwrap()).unwrap();
+        for m in files.iter().filter(|n| n.starts_with("materials/") && n.ends_with(".json")) {
+            let json: serde_json::Value = serde_json::from_slice(&vfs.read(m).unwrap()).unwrap();
             for t in material_textures(&json) {
                 paths.insert(format!("materials/{t}.tex"));
             }

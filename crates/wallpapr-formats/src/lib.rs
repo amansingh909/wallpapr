@@ -4,6 +4,7 @@
 pub mod error;
 pub mod pkg;
 pub mod project;
+pub mod tex;
 pub mod props;
 pub mod util;
 pub mod vfs;

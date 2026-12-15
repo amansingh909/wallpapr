@@ -15,6 +15,7 @@ Files taken:
 - crates/wpe-core/src/props.rs -> crates/wallpapr-formats/src/props.rs
 - crates/wpe-core/src/project.rs -> crates/wallpapr-formats/src/project.rs
 - crates/wpe-core/src/vfs.rs -> crates/wallpapr-formats/src/pkg.rs and vfs.rs
+- crates/wpe-formats/src/tex.rs -> crates/wallpapr-formats/src/tex.rs
 
 ```
 MIT License
@@ -44,7 +45,9 @@ SOFTWARE.
 
 Source: https://github.com/AkerimC/anima at commit 6162cad3a4be0fdafeaa5c470a25469271b5d95a
 
-Files taken: none yet.
+Files taken:
+
+- src/pkg.rs (the RG88 and R8 channel mapping) -> crates/wallpapr-formats/src/tex.rs
 
 ```
 MIT License

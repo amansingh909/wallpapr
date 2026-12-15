@@ -32,3 +32,7 @@ wallpapr-testdata = { path = "crates/wallpapr-testdata" }
 
 [profile.release]
 lto = "thin"
+
+# Dependencies build optimized so texture decoding and rendering tests run fast.
+[profile.dev.package."*"]
+opt-level = 3

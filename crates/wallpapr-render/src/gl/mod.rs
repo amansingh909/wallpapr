@@ -1,7 +1,7 @@
 //! OpenGL ES helpers: programs, textures, render targets and the quad.
 
 mod canvas;
-mod program;
+pub mod program;
 mod quad;
 mod texture;
 

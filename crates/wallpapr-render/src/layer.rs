@@ -4,6 +4,7 @@ use glam::Vec2;
 use wallpapr_formats::material::{MaterialData, ModelData};
 use wallpapr_formats::scene::ImageObject;
 
+use crate::effect::EffectChain;
 use crate::material::{CompiledPass, LoadCtx, PassOverrides, TextureSource};
 use crate::transform::alignment_offset;
 
@@ -16,6 +17,8 @@ pub struct ImageLayer {
     /// Size in scene units before the object's scale.
     pub size: Vec2,
     pub alignment: Vec2,
+    /// The layer's effects, if any loaded.
+    pub effects: Option<EffectChain>,
 }
 
 impl ImageLayer {
@@ -26,7 +29,7 @@ impl ImageLayer {
         object: usize,
         name: &str,
         img: &ImageObject,
-    ) -> anyhow::Result<ImageLayer> {
+    ) -> anyhow::Result<(ImageLayer, Vec<crate::Skipped>)> {
         use anyhow::Context as _;
         let vfs = ctx.vfs;
         let model = ModelData::parse(&vfs.read(&img.model_path)?)
@@ -58,16 +61,30 @@ impl ImageLayer {
         } else {
             tex0.unwrap_or(Vec2::splat(256.0))
         };
-        Ok(ImageLayer {
+        let (chain, mut skipped) = if img.effects.is_empty() {
+            (None, Vec::new())
+        } else {
+            let (c, s) = EffectChain::load(ctx, &img.effects);
+            (Some(c).filter(|c| !c.is_empty()), s)
+        };
+        for s in &mut skipped {
+            s.what = format!("layer {name} {}", s.what);
+        }
+        let layer = ImageLayer {
             object,
             name: name.to_string(),
             pass,
             size,
             alignment: alignment_offset(&img.alignment),
-        })
+            effects: chain,
+        };
+        Ok((layer, skipped))
     }
 
     pub fn destroy(self, gl: &glow::Context) {
         self.pass.destroy(gl);
+        if let Some(e) = self.effects {
+            e.destroy(gl);
+        }
     }
 }

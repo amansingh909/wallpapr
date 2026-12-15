@@ -2,6 +2,7 @@
 
 pub mod camera;
 pub mod device;
+pub mod effect;
 pub mod egl;
 pub mod gl;
 pub mod layer;

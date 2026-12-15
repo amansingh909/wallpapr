@@ -6,9 +6,10 @@ use wallpapr_formats::scene::{ObjectKind, Scene, SceneObject};
 use wallpapr_formats::{Project, UserProperties, Vfs, WallpaperKind};
 
 use crate::camera::{Rect, cover_rect, pointer_uv, projection, zoomed};
+use crate::effect::{EffectInputs, LayerCanvases};
 use crate::gl::{Canvas, CanvasPool, GlCaps, Program, Quad};
 use crate::layer::ImageLayer;
-use crate::material::{DrawUniforms, LoadCtx, TextureSource};
+use crate::material::{Blend, CompiledPass, DrawUniforms, LoadCtx, TextureSource};
 use crate::textures::TextureCache;
 use crate::transform::{layer_matrix, world_matrices};
 use crate::{Diagnostics, Frame, LoadOptions, Skipped};
@@ -18,6 +19,13 @@ in vec3 a_Position;
 in vec2 a_TexCoord;
 out vec2 v_uv;
 void main() { v_uv = a_TexCoord; gl_Position = vec4(a_Position, 1.0); }
+";
+const COMPOSITE_VS: &str = "#version 300 es
+uniform mat4 u_mvp;
+in vec3 a_Position;
+in vec2 a_TexCoord;
+out vec2 v_uv;
+void main() { v_uv = a_TexCoord; gl_Position = u_mvp * vec4(a_Position, 1.0); }
 ";
 const COPY_FS: &str = "#version 300 es
 precision highp float;
@@ -35,6 +43,7 @@ pub struct SceneRenderer {
     quad: Quad,
     layer_quad: Quad,
     copy: Program,
+    composite: Program,
     objects: Vec<SceneObject>,
     props: UserProperties,
     ortho: Vec2,
@@ -108,14 +117,8 @@ impl SceneRenderer {
                         props: &props,
                     };
                     match ImageLayer::load(&mut ctx, i, &label, img) {
-                        Ok(layer) => {
-                            for e in &img.effects {
-                                skip(
-                                    &mut diagnostics,
-                                    format!("layer {label} effect {}", e.file),
-                                    "effects are not supported yet",
-                                );
-                            }
+                        Ok((layer, skipped)) => {
+                            diagnostics.skipped.extend(skipped);
                             layers.push(layer);
                         }
                         Err(e) => {
@@ -165,6 +168,7 @@ impl SceneRenderer {
             g.orthogonal_projection.height.max(1.0),
         );
         let copy = Program::new(gl, COPY_VS, COPY_FS).map_err(anyhow::Error::msg)?;
+        let composite = Program::new(gl, COMPOSITE_VS, COPY_FS).map_err(anyhow::Error::msg)?;
         Ok(SceneRenderer {
             caps,
             cache,
@@ -172,6 +176,7 @@ impl SceneRenderer {
             quad: Quad::new(gl)?,
             layer_quad: Quad::layer(gl)?,
             copy,
+            composite,
             objects: scene.objects,
             props,
             ortho,
@@ -274,28 +279,11 @@ impl SceneRenderer {
                     );
                 }
             }
-            let scene_canvas = self.scene_canvas.as_ref().unwrap();
-            scene_canvas.bind(gl);
-            let mut sizes = [(0u32, 0u32); 8];
-            // SAFETY: a context is current; texture units 0..8 exist in GLES 3.
-            unsafe {
-                for (slot, src) in &layer.pass.textures {
-                    let (tex, size) = match src {
-                        TextureSource::File(t) => (Some(t.tex), t.image_size),
-                        TextureSource::Target(n) if n.contains("FrameBuffer") => {
-                            (self.frame_copy.as_ref().map(|c| c.tex), (w, h))
-                        }
-                        TextureSource::Target(_) => (None, (0, 0)),
-                    };
-                    if (*slot as usize) < 8 {
-                        gl.active_texture(glow::TEXTURE0 + slot);
-                        gl.bind_texture(glow::TEXTURE_2D, tex);
-                        sizes[*slot as usize] = size;
-                    }
-                }
-                gl.active_texture(glow::TEXTURE0);
-            }
-            let uniforms = DrawUniforms {
+            let color = img.color.resolve(&self.props).to_array();
+            let alpha = img.alpha.resolve(&self.props);
+            let brightness = img.brightness.resolve(&self.props);
+            let frame_copy = self.frame_copy.as_ref().map(|c| c.tex);
+            let base = DrawUniforms {
                 mvp: view_proj * model,
                 model,
                 view_proj,
@@ -304,15 +292,87 @@ impl SceneRenderer {
                 daytime,
                 pointer,
                 target_size: (w, h),
-                color: img.color.resolve(&self.props).to_array(),
-                alpha: img.alpha.resolve(&self.props),
-                brightness: img.brightness.resolve(&self.props),
-                texture_sizes: sizes,
+                color,
+                alpha,
+                brightness,
+                texture_sizes: [(0, 0); 8],
+                effect_projection_inverse: Mat4::IDENTITY,
             };
-            let layer = &mut self.layers[li];
-            layer.pass.set_uniforms(gl, &uniforms, &self.props);
-            layer.pass.blend.apply(gl);
-            self.layer_quad.draw(gl);
+            if self.layers[li].effects.is_some() {
+                // Effects run at the layer's own resolution on screen.
+                let world = worlds[self.layers[li].object];
+                let ppw = w as f32 / visible.w.max(1.0);
+                let size = self.layers[li].size;
+                let sx = world.x_axis.truncate().length().max(1e-6);
+                let sy = world.y_axis.truncate().length().max(1e-6);
+                let cw = (size.x * sx * ppw).ceil().clamp(1.0, 4096.0) as u32;
+                let ch = (size.y * sy * ppw).ceil().clamp(1.0, 4096.0) as u32;
+                let a = self.pool.take(gl, cw, ch, false)?;
+                let b = self.pool.take(gl, cw, ch, false)?;
+                a.clear(gl, [0.0; 4]);
+                let fill = Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0));
+                let content = DrawUniforms {
+                    mvp: fill,
+                    model: Mat4::IDENTITY,
+                    view_proj: fill,
+                    target_size: (cw, ch),
+                    ..base
+                };
+                draw_pass(
+                    gl,
+                    &mut self.layers[li].pass,
+                    content,
+                    frame_copy,
+                    (w, h),
+                    Blend::Replace,
+                    &self.layer_quad,
+                    &self.props,
+                );
+                let mut canvases = LayerCanvases { a, b };
+                let inputs = EffectInputs {
+                    time: frame.time as f32,
+                    delta: frame.delta as f32,
+                    daytime,
+                    mouse: pointer,
+                    projection_inverse: Mat4::from_scale(glam::Vec3::new(
+                        self.ortho.x / size.x.max(1.0),
+                        self.ortho.y / size.y.max(1.0),
+                        1.0,
+                    )),
+                };
+                let props = &self.props;
+                if let Some(chain) = self.layers[li].effects.as_mut() {
+                    chain.apply(gl, &inputs, &mut canvases, props)?;
+                }
+                let scene_canvas = self.scene_canvas.as_ref().unwrap();
+                scene_canvas.bind(gl);
+                self.layers[li].pass.blend.apply(gl);
+                // SAFETY: a context is current; the canvas texture is alive.
+                unsafe {
+                    gl.active_texture(glow::TEXTURE0);
+                    gl.bind_texture(glow::TEXTURE_2D, Some(canvases.a.tex));
+                }
+                self.composite.bind(gl);
+                self.composite.set_i32(gl, "u_tex", 0);
+                self.composite
+                    .set_mat4(gl, "u_mvp", &(view_proj * model).to_cols_array());
+                self.layer_quad.draw(gl);
+                self.pool.give(canvases.a);
+                self.pool.give(canvases.b);
+            } else {
+                self.scene_canvas.as_ref().unwrap().bind(gl);
+                let blend = self.layers[li].pass.blend;
+                draw_pass(
+                    gl,
+                    &mut self.layers[li].pass,
+                    base,
+                    frame_copy,
+                    (w, h),
+                    blend,
+                    &self.layer_quad,
+                    &self.props,
+                );
+            }
         }
         // Copy the scene to the target.
         let scene_canvas = self.scene_canvas.as_ref().unwrap();
@@ -343,6 +403,41 @@ impl SceneRenderer {
         self.quad.destroy(gl);
         self.layer_quad.destroy(gl);
         self.copy.destroy(gl);
+        self.composite.destroy(gl);
         let _ = (Mat4::IDENTITY, self.caps);
     }
+}
+
+/// Binds a layer pass's textures and uniforms and draws the layer quad into
+/// the bound framebuffer.
+#[allow(clippy::too_many_arguments)]
+fn draw_pass(
+    gl: &glow::Context,
+    pass: &mut CompiledPass,
+    mut u: DrawUniforms,
+    frame_copy: Option<glow::Texture>,
+    frame_size: (u32, u32),
+    blend: Blend,
+    quad: &Quad,
+    props: &UserProperties,
+) {
+    // SAFETY: a context is current; texture units 0..8 exist in GLES 3.
+    unsafe {
+        for (slot, src) in &pass.textures {
+            let (tex, size) = match src {
+                TextureSource::File(t) => (Some(t.tex), t.image_size),
+                TextureSource::Target(n) if n.contains("FrameBuffer") => (frame_copy, frame_size),
+                TextureSource::Target(_) => (None, (0, 0)),
+            };
+            if (*slot as usize) < 8 {
+                gl.active_texture(glow::TEXTURE0 + slot);
+                gl.bind_texture(glow::TEXTURE_2D, tex);
+                u.texture_sizes[*slot as usize] = size;
+            }
+        }
+        gl.active_texture(glow::TEXTURE0);
+    }
+    pass.set_uniforms(gl, &u, props);
+    blend.apply(gl);
+    quad.draw(gl);
 }

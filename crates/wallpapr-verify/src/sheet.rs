@@ -43,7 +43,9 @@ pub fn missing_cell() -> RgbaImage {
 /// Only a plain relative path inside the wallpaper folder is read.
 pub fn load_preview(dir: &Path, preview: Option<&str>) -> Option<RgbaImage> {
     let rel = Path::new(preview?);
-    let plain = rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    let plain = rel
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
     if !plain {
         return None;
     }
@@ -103,8 +105,12 @@ mod preview_tests {
         let tmp = tempfile::tempdir().unwrap();
         let wp = tmp.path().join("wp");
         std::fs::create_dir_all(&wp).unwrap();
-        RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255])).save(tmp.path().join("outside.png")).unwrap();
-        RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255])).save(wp.join("preview.png")).unwrap();
+        RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255]))
+            .save(tmp.path().join("outside.png"))
+            .unwrap();
+        RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255]))
+            .save(wp.join("preview.png"))
+            .unwrap();
         assert!(load_preview(&wp, Some("preview.png")).is_some());
         assert!(load_preview(&wp, Some("../outside.png")).is_none());
         let abs = tmp.path().join("outside.png");

@@ -273,6 +273,9 @@ pub struct DrawUniforms {
     pub brightness: f32,
     /// Bound texture sizes by slot.
     pub texture_sizes: [(u32, u32); 8],
+    /// `g_EffectTextureProjectionMatrixInverse`: identity for plain layers,
+    /// scene size over layer size for effect passes (as anima).
+    pub effect_projection_inverse: Mat4,
 }
 
 /// Looks up a uniform's constant the way anima does: by its material key

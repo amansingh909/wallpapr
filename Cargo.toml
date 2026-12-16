@@ -39,6 +39,8 @@ wallpapr-ipc = { path = "crates/wallpapr-ipc" }
 
 [profile.release]
 lto = "thin"
+# Smaller downloads; symbol names stay so backtraces still read.
+strip = "debuginfo"
 
 # Dependencies build optimized so texture decoding and rendering tests run fast.
 [profile.dev.package."*"]

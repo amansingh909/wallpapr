@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Format, lint and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwayland-dev pkg-config
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Tests that need a GPU, a desktop or Wallpaper Engine files skip here.
+      - run: cargo test --workspace --locked
+
+  msrv:
+    name: Minimum Rust version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwayland-dev pkg-config
+      - name: Rust 1.88
+        run: |
+          rustup toolchain install 1.88 --profile minimal
+          rustup default 1.88
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo check --workspace --all-targets --locked
+
+  packaging:
+    name: Packaging
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System libraries and checkers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwayland-dev pkg-config \
+            desktop-file-utils appstream lintian dash
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Desktop entry and AppStream
+        run: |
+          desktop-file-validate dist/io.github.amansingh909.Wallpapr.desktop
+          appstreamcli validate --no-net dist/io.github.amansingh909.Wallpapr.metainfo.xml
+      - name: Shell scripts
+        run: for s in scripts/*.sh; do dash -n "$s"; done
+      - run: cargo install cargo-deb --locked
+      - name: Debian package
+        run: |
+          scripts/build-deb.sh
+          lintian --fail-on error target/debian/*.deb
+      - name: Install and uninstall
+        run: |
+          dest="$(mktemp -d)"
+          DESTDIR="$dest" scripts/install.sh --prefix /usr/local --no-systemd
+          desktop-file-validate "$dest/usr/local/share/applications/io.github.amansingh909.Wallpapr.desktop"
+          "$dest/usr/local/bin/wallpapr" --version
+          DESTDIR="$dest" scripts/uninstall.sh --prefix /usr/local --no-systemd
+          test -z "$(find "$dest" -type f)"
+      - run: scripts/make-tarball.sh

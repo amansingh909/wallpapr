@@ -1,0 +1,39 @@
+name: Wallpaper plays wrong
+description: A wallpaper looks or moves differently than it should.
+labels: [wallpaper]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sound, text layers, scripts, particles that spawn other particles and 3D scenes are not supported yet ([What plays today](https://github.com/amansingh909/wallpapr#what-plays-today)). For anything else, please tell us which wallpaper and what is wrong.
+  - type: input
+    id: link
+    attributes:
+      label: Workshop link
+      placeholder: https://steamcommunity.com/sharedfiles/filedetails/?id=...
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What looks wrong
+      description: Screenshots or a short recording help a lot; drag them here. A screenshot from Wallpaper Engine on Windows, if you have one, is even better.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `wallpapr status`
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Wallpapr version
+      placeholder: wallpapr 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Desktop and graphics
+      placeholder: Pop!_OS 24.04, COSMIC, Intel UHD 630

@@ -1,0 +1,61 @@
+name: Bug report
+description: Something in Wallpapr does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. If a particular wallpaper plays wrong, the "Wallpaper plays wrong" form fits better.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you do, and what did Wallpapr do?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open Wallpapr
+        2. ...
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `wallpapr status`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Wallpapr version
+      description: From `wallpapr --version`.
+      placeholder: wallpapr 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Desktop and graphics
+      placeholder: Pop!_OS 24.04, COSMIC, Intel UHD 630
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed Wallpapr
+      options:
+        - The .deb package
+        - The download with install.sh
+        - Built from source
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: From `journalctl --user -u wallpaprd`, or from running `RUST_LOG=debug wallpaprd` in a terminal.
+      render: text

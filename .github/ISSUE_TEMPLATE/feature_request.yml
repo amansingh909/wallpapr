@@ -1,0 +1,19 @@
+name: Feature idea
+description: Something Wallpapr could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like Wallpapr to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help with?
+      description: The problem or the situation behind the idea.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else

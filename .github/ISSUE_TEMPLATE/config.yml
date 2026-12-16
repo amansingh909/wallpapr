@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting guide
+    url: https://github.com/amansingh909/wallpapr/blob/main/docs/troubleshooting.md
+    about: Answers to common problems, and where the logs are.
+  - name: Report a security problem
+    url: https://github.com/amansingh909/wallpapr/security/advisories/new
+    about: Please report security problems privately.

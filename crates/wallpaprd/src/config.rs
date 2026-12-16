@@ -119,19 +119,21 @@ pub fn expand_home(s: &str, home: &Path) -> PathBuf {
 
 impl Config {
     fn from_raw(raw: RawConfig, home: &Path) -> Config {
+        // TOML accepts nan and inf; clamp would keep nan, so fall back first.
+        let fin = |v: f32, default: f32| if v.is_finite() { v } else { default };
         let mut pause = raw.pause;
-        pause.covered_fraction = pause.covered_fraction.clamp(0.5, 1.0);
+        pause.covered_fraction = fin(pause.covered_fraction, 0.95).clamp(0.5, 1.0);
         pause.battery_below = pause.battery_below.min(100);
         let mut battery = raw.battery;
         battery.fps = battery.fps.clamp(1, 144);
-        battery.render_scale = battery.render_scale.clamp(0.25, 1.0);
+        battery.render_scale = fin(battery.render_scale, 0.75).clamp(0.25, 1.0);
         Config {
             assets: raw.assets.map(|a| expand_home(&a, home)),
             library: raw.library.iter().map(|l| expand_home(l, home)).collect(),
             fps: raw.fps.clamp(1, 144),
             gpu: raw.gpu,
-            particle_speed: raw.particle_speed.clamp(0.05, 4.0),
-            particle_size: raw.particle_size.clamp(0.1, 4.0),
+            particle_speed: fin(raw.particle_speed, 1.0).clamp(0.05, 4.0),
+            particle_size: fin(raw.particle_size, 1.0).clamp(0.1, 4.0),
             pause,
             battery,
         }

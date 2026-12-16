@@ -153,3 +153,31 @@ fn failed_draw_still_waits() {
     let _ = gl.error();
     inst.destroy(gl.gl());
 }
+
+#[test]
+fn a_screen_keeps_its_render_when_another_joins() {
+    let a = require!(assets());
+    let gtr = require!(wallpaper("gtr"));
+    let beach = require!(wallpaper("beach"));
+    let gl = require!(context());
+    let mut inst = Instances::new(gl.gl()).unwrap();
+    let opts = LoadOptions::default();
+    inst.apply(
+        gl.gl(),
+        &group(&views(Some(&gtr), Some(&beach))),
+        Some(&a),
+        &opts,
+    );
+    let laptop = inst.instance_of("eDP-1").unwrap();
+    // The big screen switches to gtr too: the laptop screen must keep its
+    // own render, not hand it to the big screen and reload.
+    inst.apply(
+        gl.gl(),
+        &group(&views(Some(&gtr), Some(&gtr))),
+        Some(&a),
+        &opts,
+    );
+    assert_eq!(inst.instance_of("eDP-1"), Some(laptop));
+    assert_ne!(inst.instance_of("HDMI-A-2"), Some(laptop));
+    inst.destroy(gl.gl());
+}

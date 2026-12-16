@@ -120,20 +120,32 @@ impl Instances {
         }
         let mut old: Vec<Instance> = std::mem::take(&mut self.list);
         let mut errors = Vec::new();
-        for g in groups {
-            // Prefer the render that already served these screens, then one
-            // of the same size, so a screen keeps its own animation.
-            let pos = old
-                .iter()
-                .enumerate()
-                .filter(|(_, i)| i.wallpaper == g.wallpaper)
-                .max_by_key(|(_, i)| {
-                    let shared = i.screens.iter().filter(|s| g.screens.contains(s)).count();
-                    (shared, i.size == g.size)
-                })
-                .map(|(pos, _)| pos);
-            let inst = match pos {
-                Some(pos) => Ok(old.remove(pos)),
+        // Match in passes over every group: first renders that already
+        // serve one of the group's screens, then ones of the same size,
+        // then any of the same wallpaper. A screen keeps its own render and
+        // animation even when another screen joins its wallpaper.
+        let mut matched: Vec<Option<Instance>> = groups.iter().map(|_| None).collect();
+        for pass in 0..3 {
+            for (gi, g) in groups.iter().enumerate() {
+                if matched[gi].is_some() {
+                    continue;
+                }
+                let pos = old.iter().position(|i| {
+                    i.wallpaper == g.wallpaper
+                        && match pass {
+                            0 => i.screens.iter().any(|s| g.screens.contains(s)),
+                            1 => i.size == g.size,
+                            _ => true,
+                        }
+                });
+                if let Some(pos) = pos {
+                    matched[gi] = Some(old.remove(pos));
+                }
+            }
+        }
+        for (g, found) in groups.iter().zip(matched) {
+            let inst = match found {
+                Some(i) => Ok(i),
                 None => self.load_instance(gl, &g.wallpaper, assets, opts),
             };
             match inst {

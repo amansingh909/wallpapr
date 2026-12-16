@@ -304,3 +304,19 @@ fn particle_size_setting() {
     write(&path, "particle_size = 9\n");
     assert_eq!(Config::load(&path, dir.path()).0.particle_size, 4.0);
 }
+
+#[test]
+fn nan_settings_fall_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    write(
+        &path,
+        "particle_speed = nan\nparticle_size = nan\n[pause]\ncovered_fraction = nan\n[battery]\nrender_scale = nan\n",
+    );
+    let (cfg, err) = Config::load(&path, dir.path());
+    assert_eq!(err, None);
+    assert_eq!(cfg.particle_speed, 1.0);
+    assert_eq!(cfg.particle_size, 1.0);
+    assert_eq!(cfg.pause.covered_fraction, 0.95);
+    assert_eq!(cfg.battery.render_scale, 0.75);
+}

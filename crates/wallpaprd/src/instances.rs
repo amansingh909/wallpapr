@@ -195,6 +195,9 @@ impl Instances {
         let w = ((inst.size.0 as f32 * scale).round() as u32).max(1);
         let h = ((inst.size.1 as f32 * scale).round() as u32).max(1);
         let (time, delta) = inst.clock.tick(now);
+        // Stamped before drawing: a draw that keeps failing must still wait
+        // for its next frame, or the loop would spin.
+        inst.last_draw = Some(now);
         let frame = Frame {
             width: w,
             height: h,
@@ -206,7 +209,6 @@ impl Instances {
         };
         let drawn = inst.renderer.draw(gl, &frame)?;
         inst.frame += 1;
-        inst.last_draw = Some(now);
         inst.recent.push_back(now);
         while inst
             .recent

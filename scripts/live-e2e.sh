@@ -100,6 +100,16 @@ grep -q "phase 6" "$T/web.err" || fail "the web refusal names its reason: $(cat 
 W --json status | grep -q '"title": "Nissan GT-R35"' || fail "GT-R kept after the refused set"
 ok "unsupported wallpaper refused, GT-R kept"
 
+FIRST=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["screens"][0]["name"])' "$T/status.json")
+W clear --screen "$FIRST" > /dev/null || fail "clear --screen $FIRST"
+W --json status | python3 -I -c '
+import json, sys
+s = {x["name"]: x["state"] for x in json.load(sys.stdin)["data"]["screens"]}
+first = sys.argv[1]
+assert s.pop(first) == "no wallpaper", s
+assert all(v == "showing" for v in s.values()), s' "$FIRST" || fail "clearing one screen leaves the others"
+ok "clear one screen ($FIRST) after setting every screen"
+
 W clear > /dev/null || fail "clear"
 W --json status | grep -q '"state": "no wallpaper"' || fail "clear shows in status"
 ok "clear"

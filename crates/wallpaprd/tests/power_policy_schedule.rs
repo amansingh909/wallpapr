@@ -2,8 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use wallpapr_wayland::DesktopEvent;
 use wallpaprd::config::Config;
-use wallpaprd::policy::{PauseReason, Profile, pause_reason, profile};
+use wallpaprd::policy::{Coverage, PauseReason, Profile, pause_reason, profile};
 use wallpaprd::power::{PowerState, read_power};
 use wallpaprd::schedule::{Clock, ScreenView, group, next_wake};
 
@@ -234,4 +235,24 @@ fn wake_respects_fps() {
     let b = now - Duration::from_millis(5);
     let w = next_wake(&[(Some(b), true), (Some(a), true)], 30, now).unwrap();
     assert!(w < b + Duration::from_millis(20), "earliest instance wins");
+}
+
+#[test]
+fn removed_screen_forgets_coverage() {
+    let mut c = Coverage::default();
+    assert_eq!(c.get("eDP-1"), 0.0);
+    c.apply(&DesktopEvent::CoverageChanged("eDP-1".into(), 1.0));
+    c.apply(&DesktopEvent::CoverageChanged("HDMI-A-2".into(), 0.5));
+    assert_eq!(c.get("eDP-1"), 1.0);
+    c.apply(&DesktopEvent::ScreenRemoved("eDP-1".into()));
+    assert_eq!(
+        c.get("eDP-1"),
+        0.0,
+        "a screen that comes back starts uncovered"
+    );
+    c.apply(&DesktopEvent::SurfaceClosed("HDMI-A-2".into()));
+    assert_eq!(c.get("HDMI-A-2"), 0.0);
+    c.apply(&DesktopEvent::CoverageChanged("HDMI-A-2".into(), 0.97));
+    c.forget("HDMI-A-2");
+    assert_eq!(c.get("HDMI-A-2"), 0.0);
 }

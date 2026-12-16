@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
-    /// Wallpapers set for one screen, by screen name. Entries stay while a
+    /// Wallpapers set for one screen, by screen name; `None` means the
+    /// screen was cleared and shows no wallpaper. Entries stay while a
     /// screen is unplugged so it gets its wallpaper back.
-    pub screens: BTreeMap<String, PathBuf>,
+    pub screens: BTreeMap<String, Option<PathBuf>>,
     /// The wallpaper for every screen without its own entry.
     pub default: Option<PathBuf>,
     pub paused: bool,
@@ -45,17 +46,17 @@ impl State {
     }
 
     pub fn wallpaper_for(&self, screen: &str) -> Option<&Path> {
-        self.screens
-            .get(screen)
-            .or(self.default.as_ref())
-            .map(PathBuf::as_path)
+        match self.screens.get(screen) {
+            Some(own) => own.as_deref(),
+            None => self.default.as_deref(),
+        }
     }
 
     /// Sets one screen's wallpaper, or with `None` every screen's.
     pub fn set(&mut self, screen: Option<&str>, wallpaper: PathBuf) {
         match screen {
             Some(s) => {
-                self.screens.insert(s.to_string(), wallpaper);
+                self.screens.insert(s.to_string(), Some(wallpaper));
             }
             None => {
                 self.screens.clear();
@@ -64,11 +65,12 @@ impl State {
         }
     }
 
-    /// Clears one screen's own wallpaper, or with `None` every wallpaper.
+    /// Clears one screen, which then shows no wallpaper until it is set
+    /// again, or with `None` every screen.
     pub fn clear(&mut self, screen: Option<&str>) {
         match screen {
             Some(s) => {
-                self.screens.remove(s);
+                self.screens.insert(s.to_string(), None);
             }
             None => {
                 self.screens.clear();

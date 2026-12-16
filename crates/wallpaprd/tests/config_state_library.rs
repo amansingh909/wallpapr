@@ -123,7 +123,12 @@ fn set_all_clears_screens() {
     s.set(Some("eDP-1"), PathBuf::from("/w/a"));
     assert_eq!(s.wallpaper_for("eDP-1"), Some(Path::new("/w/a")));
     s.clear(Some("eDP-1"));
-    assert_eq!(s.wallpaper_for("eDP-1"), Some(Path::new("/w/all")));
+    assert_eq!(
+        s.wallpaper_for("eDP-1"),
+        None,
+        "a cleared screen shows nothing"
+    );
+    assert_eq!(s.wallpaper_for("DP-9"), Some(Path::new("/w/all")));
     s.clear(None);
     assert_eq!(s.wallpaper_for("eDP-1"), None);
     assert!(s.screens.is_empty());
@@ -254,4 +259,20 @@ fn resolve_rejects_unsupported() {
     assert!(err.contains("Windows programs"), "{err}");
     let err = resolve(l.join("deleted").to_str().unwrap(), &entries).unwrap_err();
     assert!(err.contains("deleted"), "{err}");
+}
+
+#[test]
+fn clear_one_screen_after_set_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.json");
+    let mut s = State::default();
+    s.set(None, PathBuf::from("/w/gtr"));
+    s.clear(Some("HDMI-A-2"));
+    assert_eq!(s.wallpaper_for("HDMI-A-2"), None);
+    assert_eq!(s.wallpaper_for("eDP-1"), Some(Path::new("/w/gtr")));
+    s.save(&path).unwrap();
+    assert_eq!(State::load(&path).wallpaper_for("HDMI-A-2"), None);
+    // Setting every screen again brings the cleared screen back.
+    s.set(None, PathBuf::from("/w/beach"));
+    assert_eq!(s.wallpaper_for("HDMI-A-2"), Some(Path::new("/w/beach")));
 }

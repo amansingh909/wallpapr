@@ -339,8 +339,10 @@ impl Desktop {
             .ok_or_else(|| anyhow!("{name} is not configured yet"))?;
         let wl = sh.layer.wl_surface().clone();
         wl.frame(&self.qh, wl.clone());
-        sh.awaiting_frame = true;
         self.gl.swap(surface)?;
+        // Only a swap that went through commits the frame request; after a
+        // failed one the screen stays ready so the next frame retries.
+        sh.awaiting_frame = true;
         // COSMIC attaches overlap reports only to a surface that has shown
         // a frame, so the request waits for the first one.
         if sh.overlap.is_none()
@@ -591,6 +593,10 @@ impl LayerShellHandler for Desktop {
             if let Some(sh) = self.screens[i].shown.take() {
                 self.drop_shown(sh);
             }
+            // Like hide(): what overlapped the old surface no longer counts.
+            self.screens[i].tracker.clear();
+            self.screens[i].coverage = 0.0;
+            self.screens[i].coverage_dirty = false;
             self.events.push(DesktopEvent::SurfaceClosed(name));
         }
     }

@@ -1,7 +1,40 @@
 //! When a screen pauses, and how wallpapers run on battery.
 
+use std::collections::HashMap;
+
+use wallpapr_wayland::DesktopEvent;
+
 use crate::config::{Config, PauseRules};
 use crate::power::PowerState;
+
+/// How much of each screen windows hide, as the desktop last reported.
+/// A screen that goes away forgets its value, so it starts uncovered when
+/// it comes back.
+#[derive(Debug, Clone, Default)]
+pub struct Coverage(HashMap<String, f32>);
+
+impl Coverage {
+    pub fn apply(&mut self, ev: &DesktopEvent) {
+        match ev {
+            DesktopEvent::CoverageChanged(name, f) => {
+                self.0.insert(name.clone(), *f);
+            }
+            DesktopEvent::ScreenRemoved(name) | DesktopEvent::SurfaceClosed(name) => {
+                self.0.remove(name);
+            }
+            _ => {}
+        }
+    }
+
+    /// Forgets a screen, for one whose surface is hidden.
+    pub fn forget(&mut self, name: &str) {
+        self.0.remove(name);
+    }
+
+    pub fn get(&self, name: &str) -> f32 {
+        self.0.get(name).copied().unwrap_or(0.0)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PauseReason {

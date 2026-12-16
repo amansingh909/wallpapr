@@ -122,3 +122,30 @@ fn failed_set_keeps_previous() {
     assert_eq!(inst.count(), 1);
     inst.destroy(gl.gl());
 }
+
+#[test]
+fn failed_draw_still_waits() {
+    let a = require!(assets());
+    let gtr = require!(wallpaper("gtr"));
+    let gl = require!(context());
+    let mut inst = Instances::new(gl.gl()).unwrap();
+    let opts = LoadOptions::default();
+    // Far beyond any GPU's texture limit, so the scene canvas cannot exist.
+    let huge = vec![ScreenView {
+        name: "huge".into(),
+        size: (60000, 60000),
+        wallpaper: Some(gtr.clone()),
+    }];
+    let errors = inst.apply(gl.gl(), &group(&huge), Some(&a), &opts);
+    assert!(errors.is_empty(), "{errors:?}");
+    let id = inst.instance_of("huge").unwrap();
+    let now = Instant::now();
+    assert!(inst.due(id, now, 30));
+    assert!(inst.draw(gl.gl(), id, now, 1.0).is_err());
+    assert!(
+        !inst.due(id, now, 30),
+        "a failed draw must still wait a frame, or the loop spins"
+    );
+    let _ = gl.error();
+    inst.destroy(gl.gl());
+}

@@ -11,7 +11,7 @@ use wallpapr_wayland::{Desktop, DesktopEvent};
 use crate::config::{Config, resolve_assets};
 use crate::instances::Instances;
 use crate::library::{library_folders, resolve, scan};
-use crate::policy::{PauseReason, Profile, pause_reason, profile};
+use crate::policy::{Coverage, PauseReason, Profile, pause_reason, profile};
 use crate::power::{PowerState, read_power};
 use crate::schedule::{ScreenView, group, next_wake};
 use crate::state::State;
@@ -53,7 +53,9 @@ pub struct Service {
     pub desktop: Desktop,
     instances: Option<Instances>,
     power: PowerState,
-    coverage: HashMap<String, f32>,
+    coverage: Coverage,
+    /// Consecutive failed presents per screen, and the last error.
+    draw_errors: HashMap<String, (u32, String)>,
     failed: HashMap<String, String>,
     gpu: String,
     pub quit: bool,
@@ -80,7 +82,8 @@ impl Service {
             desktop,
             instances: Some(instances),
             power,
-            coverage: HashMap::new(),
+            coverage: Coverage::default(),
+            draw_errors: HashMap::new(),
             failed: HashMap::new(),
             gpu,
             quit: false,
@@ -109,7 +112,7 @@ impl Service {
 
     fn pause_of(&self, screen: &str) -> Option<PauseReason> {
         let covered = if self.desktop.has_overlap_notify() {
-            self.coverage.get(screen).copied().unwrap_or(0.0)
+            self.coverage.get(screen)
         } else {
             0.0
         };
@@ -149,12 +152,16 @@ impl Service {
                 }
             } else {
                 self.desktop.hide(&s.name);
-                self.coverage.remove(&s.name);
+                self.coverage.forget(&s.name);
             }
         }
     }
 
     pub fn on_event(&mut self, ev: DesktopEvent) {
+        if let DesktopEvent::ScreenRemoved(name) | DesktopEvent::SurfaceClosed(name) = &ev {
+            self.coverage.apply(&ev);
+            self.draw_errors.remove(name);
+        }
         match ev {
             DesktopEvent::ScreenAdded(_)
             | DesktopEvent::ScreenRemoved(_)
@@ -166,7 +173,8 @@ impl Service {
             DesktopEvent::FrameDone(_) => {}
             DesktopEvent::CoverageChanged(name, f) => {
                 let before = self.pause_of(&name);
-                self.coverage.insert(name.clone(), f);
+                self.coverage
+                    .apply(&DesktopEvent::CoverageChanged(name.clone(), f));
                 let after = self.pause_of(&name);
                 if before != after {
                     match after {
@@ -251,15 +259,31 @@ impl Service {
         let result = (|| {
             let drawn = instances.draw(self.desktop.gl(), id, now, render_scale)?;
             let mut shot = None;
+            // Each screen on its own: one that fails does not stop the others.
             for s in screens {
-                let size = self.desktop.make_current(s)?;
-                instances
-                    .presenter()
-                    .draw(self.desktop.gl(), &drawn, None, size, true);
-                if snapshot == Some(s.as_str()) {
-                    shot = Some(self.desktop.read_back(size));
+                let one = (|| -> anyhow::Result<()> {
+                    let size = self.desktop.make_current(s)?;
+                    instances
+                        .presenter()
+                        .draw(self.desktop.gl(), &drawn, None, size, true);
+                    if snapshot == Some(s.as_str()) {
+                        shot = Some(self.desktop.read_back(size));
+                    }
+                    self.desktop.present(s)
+                })();
+                match one {
+                    Ok(()) => {
+                        self.draw_errors.remove(s);
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        let n = self.draw_errors.get(s).map_or(0, |(n, _)| *n) + 1;
+                        if n == 1 || n % 300 == 0 {
+                            tracing::warn!("{s}: {msg} ({n} times in a row)");
+                        }
+                        self.draw_errors.insert(s.clone(), (n, msg));
+                    }
                 }
-                self.desktop.present(s)?;
             }
             if let Some(e) = self.desktop.gl_error() {
                 tracing::warn!("GL error 0x{e:x}");
@@ -300,6 +324,10 @@ impl Service {
                 let inst = instance.and_then(|id| self.instances().get(id));
                 let (fps, load_ms) = instance.map_or((0.0, 0), |id| self.instances().stats(id));
                 let state = if let Some(e) = self.failed.get(&s.name) {
+                    format!("failed: {e}")
+                } else if let Some((n, e)) = self.draw_errors.get(&s.name)
+                    && *n >= 30
+                {
                     format!("failed: {e}")
                 } else if wallpaper.is_none() || inst.is_none() {
                     "no wallpaper".to_string()

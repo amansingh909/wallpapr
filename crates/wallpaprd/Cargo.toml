@@ -15,6 +15,7 @@ wallpapr-wayland = { path = "../wallpapr-wayland" }
 glow.workspace = true
 image.workspace = true
 calloop = { version = "0.14", features = ["signals"] }
+libc.workspace = true
 tracing-subscriber.workspace = true
 serde.workspace = true
 serde_json.workspace = true

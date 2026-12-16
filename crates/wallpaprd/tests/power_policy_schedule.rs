@@ -440,3 +440,18 @@ fn reason_texts() {
     assert_eq!(Reason::LowBattery(20).to_string(), "battery below 20%");
     assert_eq!(Reason::Fullscreen.to_string(), "a window is fullscreen");
 }
+
+#[test]
+fn power_uevent_detected() {
+    use wallpaprd::power::is_power_event;
+    // Kernel uevents: "action@devpath" then NUL-separated KEY=VALUE pairs.
+    let unplug = b"change@/devices/LNXSYSTM:00/ACPI0003:00/power_supply/ADP1\0ACTION=change\0DEVPATH=/devices/LNXSYSTM:00/ACPI0003:00/power_supply/ADP1\0SUBSYSTEM=power_supply\0POWER_SUPPLY_NAME=ADP1\0POWER_SUPPLY_ONLINE=0\0SEQNUM=5121\0";
+    assert!(is_power_event(unplug));
+    let usb = b"add@/devices/pci0000:00/usb1/1-1\0ACTION=add\0SUBSYSTEM=usb\0SEQNUM=5122\0";
+    assert!(!is_power_event(usb));
+    // udev's own re-broadcasts start with "libudev"; the kernel's do not.
+    assert!(!is_power_event(
+        b"libudev\0\xfe\xed\xca\xfeSUBSYSTEM=power_supply\0"
+    ));
+    assert!(!is_power_event(b""));
+}

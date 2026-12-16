@@ -117,6 +117,24 @@ fn run() -> anyhow::Result<()> {
             },
         )
         .map_err(|e| anyhow::anyhow!("power timer: {e}"))?;
+    // A charger plugged in or out is noticed at once; the timer above is
+    // the fallback.
+    match wallpaprd::power::uevent_socket() {
+        Some(fd) => {
+            handle
+                .insert_source(
+                    Generic::new(fd, Interest::READ, Mode::Level),
+                    |_, fd, svc: &mut Service| {
+                        if wallpaprd::power::drain_uevents(fd) {
+                            svc.poll_power();
+                        }
+                        Ok(PostAction::Continue)
+                    },
+                )
+                .map_err(|e| anyhow::anyhow!("power events: {e}"))?;
+        }
+        None => tracing::info!("no kernel power events; checking power every 30 s"),
+    }
 
     for ev in svc.desktop.take_events() {
         tracing::debug!("{ev:?}");

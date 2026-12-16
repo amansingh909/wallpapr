@@ -1,6 +1,7 @@
 //! `wallpapr-app`: the Wallpapr window. It only talks to wallpaprd, which
 //! draws the wallpapers and keeps running when the window closes.
 
+mod about;
 mod scheme;
 mod service;
 mod settings;

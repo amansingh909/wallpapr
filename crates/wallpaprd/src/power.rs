@@ -1,6 +1,70 @@
-//! Whether the laptop runs on battery, from `/sys/class/power_supply`.
+//! Whether the laptop runs on battery, from `/sys/class/power_supply`, and
+//! the kernel's device events that say when that may have changed.
 
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::Path;
+
+/// Whether a kernel device event (uevent) is about a power supply: a
+/// charger plugged in or out, or a battery's charge changing.
+pub fn is_power_event(msg: &[u8]) -> bool {
+    // Kernel events start with "action@devpath"; udev's re-broadcasts
+    // start with "libudev" and are skipped.
+    if msg.starts_with(b"libudev")
+        || !msg
+            .split(|&b| b == 0)
+            .next()
+            .is_some_and(|h| h.contains(&b'@'))
+    {
+        return false;
+    }
+    msg.split(|&b| b == 0)
+        .any(|f| f == b"SUBSYSTEM=power_supply")
+}
+
+/// A non-blocking socket that receives the kernel's device events, so a
+/// charger change is noticed at once. `None` when it cannot be opened (the
+/// periodic check still runs).
+pub fn uevent_socket() -> Option<OwnedFd> {
+    // SAFETY: plain socket calls; the descriptor is owned right after it
+    // is created, and the address is a zeroed sockaddr_nl of its own size.
+    unsafe {
+        let fd = libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_DGRAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+            libc::NETLINK_KOBJECT_UEVENT,
+        );
+        if fd < 0 {
+            return None;
+        }
+        let owned = OwnedFd::from_raw_fd(fd);
+        let mut addr: libc::sockaddr_nl = std::mem::zeroed();
+        addr.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+        // Group 1: the kernel's own events.
+        addr.nl_groups = 1;
+        let bound = libc::bind(
+            fd,
+            (&raw const addr).cast::<libc::sockaddr>(),
+            std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
+        );
+        (bound == 0).then_some(owned)
+    }
+}
+
+/// Reads every waiting event; true when any was about a power supply.
+pub fn drain_uevents(fd: &OwnedFd) -> bool {
+    let mut buf = [0u8; 8192];
+    let mut any = false;
+    loop {
+        // SAFETY: the buffer is valid for its length; the socket does not
+        // block.
+        let n = unsafe { libc::recv(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), 0) };
+        if n <= 0 {
+            break;
+        }
+        any |= is_power_event(&buf[..n as usize]);
+    }
+    any
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PowerState {

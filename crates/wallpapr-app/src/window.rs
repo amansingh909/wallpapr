@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gtk::glib;
 use gtk::prelude::*;
 
+use crate::about;
 use crate::service;
 use crate::settings::SettingsPage;
 use crate::wallpapers::{Notify, WallpapersPage};
@@ -66,7 +67,7 @@ pub fn present(app: &gtk::Application) {
         .build();
     stack.add_titled(&wallpapers.widget, Some("wallpapers"), "Wallpapers");
     stack.add_titled(&settings.widget, Some("settings"), "Settings");
-    stack.add_titled(&about_page(), Some("about"), "About");
+    stack.add_titled(&about::page(), Some("about"), "About");
     let sidebar = gtk::StackSidebar::builder()
         .stack(&stack)
         .width_request(170)
@@ -134,39 +135,4 @@ pub fn present(app: &gtk::Application) {
             )),
         }
     });
-}
-
-fn about_page() -> gtk::Widget {
-    let page = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(10)
-        .margin_top(48)
-        .margin_start(48)
-        .margin_end(48)
-        .halign(gtk::Align::Center)
-        .build();
-    let title = gtk::Label::builder()
-        .label("Wallpapr")
-        .css_classes(["title-1"])
-        .build();
-    let version = gtk::Label::new(Some(&format!("Version {}", env!("CARGO_PKG_VERSION"))));
-    let what = gtk::Label::builder()
-        .label(
-            "Live wallpapers for the COSMIC desktop. Wallpapr plays Wallpaper Engine \
-             scene files you already have; it is not affiliated with Wallpaper Engine \
-             or its makers.",
-        )
-        .wrap(true)
-        .max_width_chars(60)
-        .justify(gtk::Justification::Center)
-        .build();
-    let license = gtk::Label::builder()
-        .label("Free software under the MIT license.")
-        .css_classes(["dim-label"])
-        .build();
-    page.append(&title);
-    page.append(&version);
-    page.append(&what);
-    page.append(&license);
-    page.upcast()
 }

@@ -14,7 +14,7 @@ use crate::particles::ParticleSystem;
 use crate::particles::draw::ParticleDraw;
 use crate::textures::TextureCache;
 use crate::transform::{layer_matrix, world_matrices};
-use crate::{Diagnostics, Frame, LoadOptions, Skipped};
+use crate::{Diagnostics, Drawn, Frame, LoadOptions, Skipped};
 use wallpapr_formats::particle::ParticleDef;
 
 const COPY_VS: &str = "#version 300 es
@@ -294,6 +294,25 @@ impl SceneRenderer {
         frame: &Frame,
         target: Option<glow::Framebuffer>,
     ) -> anyhow::Result<()> {
+        let drawn = self.draw(gl, frame)?;
+        // SAFETY: a context is current; the target is w x h.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, target);
+            gl.viewport(0, 0, drawn.width as i32, drawn.height as i32);
+            gl.disable(glow::BLEND);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(drawn.tex));
+        }
+        self.copy.bind(gl);
+        self.copy.set_i32(gl, "u_tex", 0);
+        self.quad.draw(gl);
+        Ok(())
+    }
+
+    /// Draws one frame into the renderer's own canvas, `frame.width` by
+    /// `frame.height`, and returns it. The picture's top is in row 0. The
+    /// canvas is reused by the next `draw`.
+    pub fn draw(&mut self, gl: &glow::Context, frame: &Frame) -> anyhow::Result<Drawn> {
         let (w, h) = (frame.width.max(1), frame.height.max(1));
         Self::canvas_for(&mut self.scene_canvas, &mut self.pool, gl, w, h)?;
         let scene_canvas = self.scene_canvas.as_ref().unwrap();
@@ -494,20 +513,12 @@ impl SceneRenderer {
                 );
             }
         }
-        // Copy the scene to the target.
         let scene_canvas = self.scene_canvas.as_ref().unwrap();
-        // SAFETY: a context is current; the target is w x h.
-        unsafe {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, target);
-            gl.viewport(0, 0, w as i32, h as i32);
-            gl.disable(glow::BLEND);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(scene_canvas.tex));
-        }
-        self.copy.bind(gl);
-        self.copy.set_i32(gl, "u_tex", 0);
-        self.quad.draw(gl);
-        Ok(())
+        Ok(Drawn {
+            tex: scene_canvas.tex,
+            width: w,
+            height: h,
+        })
     }
 
     /// Frees every GPU object.

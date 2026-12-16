@@ -8,11 +8,21 @@ pub mod gl;
 pub mod layer;
 pub mod material;
 pub mod particles;
+pub mod present;
 pub mod scene;
 pub mod textures;
 pub mod transform;
 
+pub use present::Presenter;
 pub use scene::SceneRenderer;
+
+/// A drawn frame: a texture with the picture's top in row 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Drawn {
+    pub tex: glow::Texture,
+    pub width: u32,
+    pub height: u32,
+}
 
 /// One frame's timing and input.
 #[derive(Debug, Clone, Copy, PartialEq)]

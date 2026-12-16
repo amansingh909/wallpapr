@@ -23,6 +23,7 @@ fn main() -> gtk::glib::ExitCode {
     }
     let app = gtk::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|_| {
+        gtk::Window::set_default_icon_name(APP_ID);
         scheme::follow();
         let css = gtk::CssProvider::new();
         css.load_from_string(include_str!("style.css"));

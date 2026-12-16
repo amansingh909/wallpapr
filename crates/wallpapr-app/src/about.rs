@@ -50,6 +50,17 @@ pub const CREDITS: &[Credit] = &[
     },
 ];
 
+pub const REPO_URL: &str = "https://github.com/amansingh909/wallpapr";
+pub const SPONSOR_URL: &str = "https://github.com/sponsors/amansingh909";
+pub const ISSUES_URL: &str = "https://github.com/amansingh909/wallpapr/issues/new/choose";
+
+/// The links under the maker line, in order.
+pub const LINKS: &[(&str, &str)] = &[
+    ("Source code", REPO_URL),
+    ("Sponsor", SPONSOR_URL),
+    ("Report a problem", ISSUES_URL),
+];
+
 pub const AUTHOR: &str = "Aman Singh";
 pub const AUTHOR_URL: &str = "https://github.com/amansingh909";
 
@@ -78,6 +89,14 @@ pub fn page() -> gtk::Widget {
         .margin_end(48)
         .halign(gtk::Align::Center)
         .build();
+    let has_icon = gtk::gdk::Display::default()
+        .is_some_and(|d| gtk::IconTheme::for_display(&d).has_icon(crate::APP_ID));
+    if has_icon {
+        let icon = gtk::Image::from_icon_name(crate::APP_ID);
+        icon.set_pixel_size(128);
+        icon.set_margin_bottom(4);
+        page.append(&icon);
+    }
     let title = gtk::Label::builder()
         .label("Wallpapr")
         .css_classes(["title-1"])
@@ -101,9 +120,19 @@ pub fn page() -> gtk::Widget {
         .use_markup(true)
         .label(author_markup())
         .build();
+    let links = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(6)
+        .halign(gtk::Align::Center)
+        .margin_top(4)
+        .build();
+    for (label, url) in LINKS {
+        links.append(&gtk::LinkButton::with_label(url, label));
+    }
     page.append(&title);
     page.append(&version);
     page.append(&author);
+    page.append(&links);
     page.append(&what);
     page.append(&license);
     page.append(
@@ -147,6 +176,18 @@ pub fn page() -> gtk::Widget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_point_at_the_repo() {
+        assert_eq!(REPO_URL, "https://github.com/amansingh909/wallpapr");
+        assert_eq!(SPONSOR_URL, "https://github.com/sponsors/amansingh909");
+        assert_eq!(
+            ISSUES_URL,
+            "https://github.com/amansingh909/wallpapr/issues/new/choose"
+        );
+        let labels: Vec<&str> = LINKS.iter().map(|(l, _)| *l).collect();
+        assert_eq!(labels, ["Source code", "Sponsor", "Report a problem"]);
+    }
 
     #[test]
     fn author_line_names_the_maker_and_links_to_github() {

@@ -48,6 +48,18 @@ pub enum Request {
         out: PathBuf,
     },
     Quit,
+    /// The current settings.
+    Settings,
+    /// Validates, saves and applies the settings.
+    SetSettings {
+        settings: Settings,
+    },
+    /// One wallpaper's particle speed and size; `None` uses the defaults.
+    SetOptions {
+        wallpaper: PathBuf,
+        particle_speed: Option<f32>,
+        particle_size: Option<f32>,
+    },
 }
 
 /// The answer to one request.
@@ -92,6 +104,9 @@ pub struct Status {
     pub paused: bool,
     pub power: String,
     pub cover_pause_available: bool,
+    /// The desktop reports which windows are fullscreen, maximized or focused.
+    #[serde(default)]
+    pub window_info: bool,
     pub config_error: Option<String>,
     pub screens: Vec<ScreenStatus>,
 }
@@ -119,6 +134,12 @@ pub struct LibraryEntry {
     pub kind: String,
     pub playable: bool,
     pub reason: Option<String>,
+    /// The preview image, when the wallpaper has one.
+    #[serde(default)]
+    pub preview: Option<PathBuf>,
+    /// Screens showing it now.
+    #[serde(default)]
+    pub screens: Vec<String>,
 }
 
 /// What happens to a screen when a rule applies.

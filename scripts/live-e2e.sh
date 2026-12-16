@@ -20,8 +20,9 @@ mkdir -p "$T/run" "$T/config/wallpapr" "$T/state" "$T/data" "$T/web"
 cat > "$T/config/wallpapr/config.toml" <<EOF
 assets = "$WALLPAPR_ASSETS"
 library = ["$WALLPAPR_TESTDATA"]
-[pause]
-covered = false
+fullscreen = "run"
+maximized = "run"
+covered = "run"
 EOF
 printf '%s\n' '{"title":"Web Test","type":"web","file":"index.html"}' > "$T/web/project.json"
 
@@ -38,6 +39,21 @@ cleanup() {
 trap cleanup EXIT
 
 W() { target/release/wallpapr "$@"; }
+# Sends one JSON request to the daemon and prints the JSON reply.
+RAW() {
+    python3 -I -c '
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.sendall((sys.argv[2] + "\n").encode())
+data = b""
+while not data.endswith(b"\n"):
+    chunk = s.recv(65536)
+    if not chunk:
+        break
+    data += chunk
+print(data.decode().strip())' "$T/run/wallpapr.sock" "$1"
+}
 V() { target/release/wallpapr-verify "$@"; }
 ok() { echo "ok: $*"; }
 fail() {
@@ -114,6 +130,42 @@ first = sys.argv[1]
 assert s.pop(first) == "no wallpaper", s
 assert all(v == "showing" for v in s.values()), s' "$FIRST" || fail "clearing one screen leaves the others"
 ok "clear one screen ($FIRST) after setting every screen"
+
+# Settings: read, change, read back; the file holds the change.
+RAW '{"cmd":"settings"}' > "$T/settings.json"
+python3 -I - "$T/settings.json" "$T/set.json" <<'EOF' || fail "settings read"
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r["ok"] and r["data"]["fps"] == 30 and r["data"]["covered"] == "run", r
+s = r["data"]
+s["fps"] = 20
+s["particle_speed"] = 0.5
+json.dump({"cmd": "set_settings", "settings": s}, open(sys.argv[2], "w"))
+EOF
+RAW "$(cat "$T/set.json")" | grep -q '"ok":true' || fail "set_settings"
+RAW '{"cmd":"settings"}' | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)["data"]
+assert d["fps"] == 20 and d["particle_speed"] == 0.5, d' || fail "settings read back"
+grep -q '^fps = 20$' "$T/config/wallpapr/config.toml" || fail "settings saved to the file"
+RAW '{"cmd":"set_settings","settings":{"fsp":12}}' | grep -q '"ok":false' || fail "a misspelled setting was accepted"
+W --json status | grep -q '"state": "showing"' || fail "still showing after the settings change"
+ok "settings round trip"
+
+# One wallpaper's own options: saved, listed in the state, then reset.
+GTR=$(W --json status | python3 -I -c '
+import json, sys
+print(next(sc["wallpaper"] for sc in json.load(sys.stdin)["data"]["screens"] if sc["wallpaper"]))')
+RAW "{\"cmd\":\"set_options\",\"wallpaper\":\"$GTR\",\"particle_speed\":0.3,\"particle_size\":null}" | grep -q '"ok":true' || fail "set_options"
+grep -q '"particle_speed": 0.3' "$T/state/wallpapr/state.json" || fail "options saved to the state"
+W --json status | grep -q '"state": "showing"' || fail "still showing after set_options"
+RAW "{\"cmd\":\"set_options\",\"wallpaper\":\"$GTR\",\"particle_speed\":null,\"particle_size\":null}" | grep -q '"ok":true' || fail "reset options"
+grep -q 'particle_speed' "$T/state/wallpapr/state.json" && fail "reset options left them in the state"
+RAW '{"cmd":"set_options","wallpaper":"/nowhere","particle_speed":1.0,"particle_size":null}' | grep -q '"ok":false' || fail "options for a wallpaper outside the library"
+W --json list | python3 -I -c '
+import json, sys
+assert any(e["screens"] for e in json.load(sys.stdin)["data"])' || fail "list names the screens showing a wallpaper"
+ok "per-wallpaper options"
 
 W clear > /dev/null || fail "clear"
 W --json status | grep -q '"state": "no wallpaper"' || fail "clear shows in status"

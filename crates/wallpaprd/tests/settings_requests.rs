@@ -1,0 +1,190 @@
+//! The service's settings, options, stop and login pieces, without a desktop.
+
+use std::path::{Path, PathBuf};
+
+use wallpapr_ipc::{Action, Request, Settings, parse_request};
+use wallpapr_render::LoadOptions;
+use wallpaprd::policy::Profile;
+use wallpaprd::rules::{load_options_for, running_views, store_settings, unit_text};
+use wallpaprd::schedule::{ScreenView, group};
+use wallpaprd::state::{State, WallpaperOptions};
+
+#[test]
+fn set_settings_rejects_unknown() {
+    let bad = r#"{"cmd":"set_settings","settings":{"fsp":12}}"#;
+    assert!(parse_request(bad).is_err());
+    let good = serde_json::to_string(&Request::SetSettings {
+        settings: Settings::default(),
+    })
+    .unwrap();
+    assert!(parse_request(&good).is_ok());
+}
+
+#[test]
+fn set_settings_saves_and_applies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallpapr/config.toml");
+    let asked = Settings {
+        fps: 500,
+        fullscreen: Action::Stop,
+        particle_speed: f32::NAN,
+        ..Settings::default()
+    };
+    let stored = store_settings(&path, asked).unwrap();
+    assert_eq!(stored.fps, 144, "clamped before saving");
+    assert_eq!(stored.particle_speed, 1.0);
+    assert_eq!(stored.fullscreen, Action::Stop);
+    let (back, err) = wallpaprd::config::load(&path, dir.path());
+    assert_eq!(err, None);
+    assert_eq!(back, stored);
+}
+
+#[test]
+fn options_override_defaults() {
+    let s = Settings {
+        particle_speed: 0.2,
+        particle_size: 0.6,
+        ..Settings::default()
+    };
+    let profile = Profile {
+        fps: 30,
+        render_scale: 1.0,
+        max_particles: None,
+    };
+    let base = load_options_for(&s, &profile, None);
+    assert_eq!(
+        base,
+        LoadOptions {
+            max_particles: None,
+            particle_speed: 0.2,
+            particle_size: 0.6,
+        }
+    );
+    let own = WallpaperOptions {
+        particle_speed: Some(1.5),
+        particle_size: None,
+    };
+    let o = load_options_for(&s, &profile, Some(&own));
+    assert_eq!((o.particle_speed, o.particle_size), (1.5, 0.6));
+    let wild = WallpaperOptions {
+        particle_speed: Some(f32::NAN),
+        particle_size: Some(99.0),
+    };
+    let o = load_options_for(&s, &profile, Some(&wild));
+    assert_eq!((o.particle_speed, o.particle_size), (0.2, 4.0));
+}
+
+fn view(name: &str, wallpaper: &str) -> ScreenView {
+    ScreenView {
+        name: name.into(),
+        size: (1920, 1080),
+        wallpaper: Some(PathBuf::from(wallpaper)),
+    }
+}
+
+#[test]
+fn stop_keeps_shared_render() {
+    let views = vec![view("DP-1", "/w/gtr"), view("DP-2", "/w/gtr")];
+    // DP-1 stops: the render stays for DP-2 alone.
+    let g = group(&running_views(views.clone(), &|s| s == "DP-1"));
+    assert_eq!(g.len(), 1);
+    assert_eq!(g[0].screens, vec!["DP-2".to_string()]);
+    // Both stop: nothing is loaded.
+    assert!(group(&running_views(views, &|_| true)).is_empty());
+}
+
+#[test]
+fn state_keeps_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.json");
+    let mut s = State::default();
+    s.options.insert(
+        PathBuf::from("/w/gtr"),
+        WallpaperOptions {
+            particle_speed: Some(0.2),
+            particle_size: None,
+        },
+    );
+    s.save(&path).unwrap();
+    assert_eq!(State::load(&path), s);
+}
+
+#[test]
+fn unit_file_points_at_wallpaprd() {
+    let text = unit_text(Path::new("/opt/wallpapr/bin/wallpaprd"));
+    assert!(
+        text.contains("ExecStart=/opt/wallpapr/bin/wallpaprd\n"),
+        "{text}"
+    );
+    assert!(text.contains("WantedBy=graphical-session.target"), "{text}");
+    assert!(text.contains("PartOf=graphical-session.target"), "{text}");
+}
+
+#[test]
+fn list_has_previews_and_screens() {
+    let lib = tempfile::tempdir().unwrap();
+    let d = lib.path().join("one");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join("project.json"),
+        r#"{"title":"One","type":"scene","file":"scene.json","preview":"preview.jpg"}"#,
+    )
+    .unwrap();
+    std::fs::write(d.join("preview.jpg"), b"x").unwrap();
+    let mut entries = wallpaprd::library::scan(&[lib.path().to_path_buf()]);
+    let e = &entries[0];
+    assert_eq!(e.preview.as_deref(), Some(d.join("preview.jpg").as_path()));
+    assert!(e.screens.is_empty());
+    let showing = vec![
+        ("HDMI-A-2".to_string(), d.clone()),
+        ("eDP-1".to_string(), PathBuf::from("/elsewhere")),
+    ];
+    wallpaprd::rules::mark_screens(&mut entries, &showing);
+    assert_eq!(entries[0].screens, vec!["HDMI-A-2".to_string()]);
+}
+
+#[test]
+fn stopped_screen_restarts_after_settling() {
+    use std::collections::{BTreeSet, HashMap};
+    use std::time::{Duration, Instant};
+    use wallpaprd::rules::settle_stopped;
+    let delay = Duration::from_millis(1500);
+    let set = |v: &[&str]| {
+        v.iter()
+            .map(|s| s.to_string())
+            .collect::<BTreeSet<String>>()
+    };
+    let t0 = Instant::now();
+    let mut since = HashMap::new();
+    // A screen that starts stopping stops at once.
+    assert_eq!(
+        settle_stopped(&set(&["A"]), &set(&[]), &mut since, t0, delay),
+        set(&["A"])
+    );
+    // Its rules say run: it stays stopped until they have said so for the delay.
+    let before = set(&["A"]);
+    assert_eq!(
+        settle_stopped(&set(&[]), &before, &mut since, t0, delay),
+        set(&["A"])
+    );
+    let mid = t0 + Duration::from_millis(700);
+    assert_eq!(
+        settle_stopped(&set(&[]), &before, &mut since, mid, delay),
+        set(&["A"])
+    );
+    // Stop again in between: the wait starts over.
+    assert_eq!(
+        settle_stopped(&set(&["A"]), &before, &mut since, mid, delay),
+        set(&["A"])
+    );
+    let later = mid + Duration::from_millis(1000);
+    assert_eq!(
+        settle_stopped(&set(&[]), &before, &mut since, later, delay),
+        set(&["A"])
+    );
+    let done = later + delay;
+    assert_eq!(
+        settle_stopped(&set(&[]), &before, &mut since, done, delay),
+        set(&[])
+    );
+}

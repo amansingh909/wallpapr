@@ -85,6 +85,9 @@ struct Shown {
     buffer: (u32, u32),
     awaiting_frame: bool,
     opaque: bool,
+    /// A 1x1 see-through buffer stretched over the screen: the screen shows
+    /// what is below, and overlap reports keep coming.
+    parked: bool,
 }
 
 struct Screen {
@@ -208,7 +211,7 @@ impl Desktop {
             .map(|s| {
                 let scale_120 = self.scale_120(s);
                 let size = match &s.shown {
-                    Some(sh) if sh.logical.is_some() => sh.buffer,
+                    Some(sh) if sh.logical.is_some() && !sh.parked => sh.buffer,
                     _ => self
                         .outputs
                         .info(&s.output)
@@ -237,6 +240,9 @@ impl Desktop {
             .ok_or_else(|| anyhow!("no screen {name}"))?;
         if let Some(sh) = self.screens[i].shown.as_mut() {
             sh.opaque = opaque;
+            if std::mem::take(&mut sh.parked) {
+                self.resize(i);
+            }
             return Ok(());
         }
         let surface = self.compositor.create_surface(&self.qh);
@@ -249,7 +255,6 @@ impl Desktop {
         let viewport = self
             .viewporter
             .as_ref()
-            .filter(|_| fractional.is_some())
             .map(|v| v.get_viewport(&surface, &self.qh, ()));
         let empty = Region::new(&self.compositor).context("wl_region")?;
         surface.set_input_region(Some(empty.wl_region()));
@@ -276,8 +281,40 @@ impl Desktop {
             buffer: (1, 1),
             awaiting_frame: false,
             opaque,
+            parked: false,
         });
         Ok(())
+    }
+
+    /// Leaves a see-through placeholder on a screen in place of a
+    /// wallpaper, so what is below shows and the screen's overlap reports
+    /// keep coming. Its 1x1 buffer is drawn once, see-through, after the
+    /// next configure (`is_ready`). Needs the viewporter; without it the
+    /// screen is hidden instead and `false` comes back.
+    pub fn park(&mut self, name: &str) -> anyhow::Result<bool> {
+        if self.viewporter.is_none() {
+            self.hide(name);
+            return Ok(false);
+        }
+        self.show(name, false)?;
+        let i = self
+            .index(name)
+            .ok_or_else(|| anyhow!("no screen {name}"))?;
+        if let Some(sh) = self.screens[i].shown.as_mut()
+            && !sh.parked
+        {
+            sh.parked = true;
+            sh.opaque = false;
+            self.resize(i);
+        }
+        Ok(true)
+    }
+
+    /// The screen shows a placeholder from `park`.
+    pub fn is_parked(&self, name: &str) -> bool {
+        self.index(name)
+            .and_then(|i| self.screens[i].shown.as_ref())
+            .is_some_and(|sh| sh.parked)
     }
 
     /// Removes a screen's background surface.
@@ -480,7 +517,10 @@ impl Desktop {
         let Some(logical) = sh.logical else {
             return;
         };
-        let buffer = if fractional {
+        let parked = sh.parked && sh.viewport.is_some();
+        let buffer = if parked {
+            (1, 1)
+        } else if fractional {
             buffer_size(logical, scale_120)
         } else {
             (
@@ -489,11 +529,18 @@ impl Desktop {
             )
         };
         let wl = sh.layer.wl_surface().clone();
-        if let (true, Some(vp)) = (fractional, sh.viewport.as_ref()) {
-            wl.set_buffer_scale(1);
-            vp.set_destination(logical.0 as i32, logical.1 as i32);
-        } else {
-            wl.set_buffer_scale(int_scale);
+        match sh.viewport.as_ref() {
+            Some(vp) if parked || fractional => {
+                wl.set_buffer_scale(1);
+                vp.set_destination(logical.0 as i32, logical.1 as i32);
+            }
+            vp => {
+                wl.set_buffer_scale(int_scale);
+                if let Some(vp) = vp {
+                    // -1, -1 takes the destination away again.
+                    vp.set_destination(-1, -1);
+                }
+            }
         }
         if sh.opaque {
             if let Ok(r) = Region::new(&self.compositor) {

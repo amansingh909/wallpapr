@@ -1,26 +1,34 @@
 //! The running service: requests, desktop events and drawing.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use wallpapr_ipc::{Reply, Request, ScreenStatus, Status};
+use wallpapr_ipc::{Reply, Request, ScreenStatus, Settings, Status};
 use wallpapr_render::LoadOptions;
 use wallpapr_wayland::{Desktop, DesktopEvent};
 
 use crate::config::{load as load_config, resolve_assets};
 use crate::instances::Instances;
 use crate::library::{library_folders, resolve, scan};
-use crate::policy::{Coverage, PauseReason, Profile, pause_reason, profile};
+use crate::policy::{Coverage, Decision, Profile, ScreenFacts, decide, profile};
 use crate::power::{PowerState, read_power};
+use crate::rules::{
+    clean_options, load_options_for, mark_screens, running_views, set_start_at_login,
+    settle_stopped, store_settings,
+};
+
+/// How long a stopped screen's rules must say run before it restarts.
+const UNSTOP_DELAY: Duration = Duration::from_millis(1500);
 use crate::schedule::{ScreenView, group, next_wake};
 use crate::state::State;
-use wallpapr_ipc::Settings;
 
 /// Where the service keeps and finds things.
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub home: PathBuf,
+    /// `XDG_CONFIG_HOME`, where the login service file goes.
+    pub config_home: PathBuf,
     pub config: PathBuf,
     pub state: PathBuf,
     pub data_home: PathBuf,
@@ -36,8 +44,10 @@ impl Paths {
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| home.join(fallback), PathBuf::from)
         };
+        let config_home = xdg("XDG_CONFIG_HOME", ".config");
         Paths {
-            config: xdg("XDG_CONFIG_HOME", ".config").join("wallpapr/config.toml"),
+            config: config_home.join("wallpapr/config.toml"),
+            config_home,
             state: xdg("XDG_STATE_HOME", ".local/state").join("wallpapr/state.json"),
             data_home: xdg("XDG_DATA_HOME", ".local/share"),
             power: PathBuf::from("/sys/class/power_supply"),
@@ -58,6 +68,14 @@ pub struct Service {
     /// Consecutive failed presents per screen, and the last error.
     draw_errors: HashMap<String, (u32, String)>,
     failed: HashMap<String, String>,
+    /// Screens stopped at the last regroup.
+    stopped: BTreeSet<String>,
+    /// Stopped screens whose placeholder still needs its see-through frame.
+    need_clear: HashSet<String>,
+    /// When each stopped screen's rules started saying run.
+    unstop_since: HashMap<String, Instant>,
+    /// Each screen's last decision, for logging changes.
+    decisions: HashMap<String, Decision>,
     gpu: String,
     pub quit: bool,
 }
@@ -86,6 +104,10 @@ impl Service {
             coverage: Coverage::default(),
             draw_errors: HashMap::new(),
             failed: HashMap::new(),
+            stopped: BTreeSet::new(),
+            need_clear: HashSet::new(),
+            unstop_since: HashMap::new(),
+            decisions: HashMap::new(),
             gpu,
             quit: false,
         })
@@ -101,25 +123,86 @@ impl Service {
         profile(&self.config, &self.power)
     }
 
-    fn load_options(&self) -> LoadOptions {
-        LoadOptions {
-            max_particles: self.profile().max_particles,
-            particle_speed: self.config.particle_speed,
-            particle_size: self.config.particle_size,
-        }
+    fn load_options(&self, wallpaper: &Path) -> LoadOptions {
+        load_options_for(
+            &self.config,
+            &self.profile(),
+            self.state.options.get(wallpaper),
+        )
     }
 
     fn assets(&self) -> Option<PathBuf> {
         resolve_assets(&self.config, &self.paths.home)
     }
 
-    fn pause_of(&self, screen: &str) -> Option<PauseReason> {
-        let covered = if self.desktop.has_overlap_notify() {
-            self.coverage.get(screen)
-        } else {
-            0.0
-        };
-        pause_reason(self.state.paused, covered, &self.power, &self.config)
+    fn facts(&self, screen: &str) -> ScreenFacts {
+        let w = self.desktop.window_facts(screen);
+        ScreenFacts {
+            coverage: if self.desktop.has_overlap_notify() {
+                self.coverage.get(screen)
+            } else {
+                0.0
+            },
+            fullscreen: w.fullscreen,
+            maximized: w.maximized,
+            focused_here: w.focused_here,
+            focus_elsewhere: w.focus_elsewhere,
+            window_info: self.desktop.has_window_info(),
+        }
+    }
+
+    fn decision(&self, screen: &str) -> Decision {
+        decide(
+            &self.facts(screen),
+            &self.power,
+            self.state.paused,
+            &self.config,
+        )
+    }
+
+    /// Screens with a wallpaper whose rules say stop.
+    fn stopped_now(&self) -> BTreeSet<String> {
+        self.desktop
+            .screens()
+            .into_iter()
+            .map(|s| s.name)
+            .filter(|n| {
+                self.state.wallpaper_for(n).is_some()
+                    && matches!(self.decision(n), Decision::Stop(_))
+            })
+            .collect()
+    }
+
+    /// The screens to treat as stopped now (see `settle_stopped`).
+    fn stopped_settled(&mut self, now: Instant) -> BTreeSet<String> {
+        let rules = self.stopped_now();
+        let names: HashSet<String> = self.desktop.screens().into_iter().map(|s| s.name).collect();
+        let before: BTreeSet<String> = self
+            .stopped
+            .iter()
+            .filter(|n| names.contains(*n) && self.state.wallpaper_for(n).is_some())
+            .cloned()
+            .collect();
+        settle_stopped(&rules, &before, &mut self.unstop_since, now, UNSTOP_DELAY)
+    }
+
+    /// Logs decisions that changed, and regroups when a screen starts or
+    /// stops.
+    fn recheck(&mut self) {
+        for s in self.desktop.screens() {
+            let d = self.decision(&s.name);
+            if self.decisions.get(&s.name) != Some(&d) {
+                match d {
+                    Decision::Run => tracing::info!("{}: showing", s.name),
+                    Decision::Pause(r) => tracing::info!("{}: paused, {r}", s.name),
+                    Decision::Stop(r) => tracing::info!("{}: stopped, {r}", s.name),
+                }
+                self.decisions.insert(s.name, d);
+            }
+        }
+        if self.stopped_settled(Instant::now()) != self.stopped {
+            self.regroup();
+        }
     }
 
     /// Matches screens, saved wallpapers and loaded instances, and shows or
@@ -134,9 +217,14 @@ impl Service {
                 wallpaper: self.state.wallpaper_for(&s.name).map(Path::to_path_buf),
             })
             .collect();
-        let groups = group(&views);
+        let stopped = self.stopped_settled(Instant::now());
+        let groups = group(&running_views(views, &|n| stopped.contains(n)));
         let assets = self.assets();
-        let opts = self.load_options();
+        let opts: HashMap<PathBuf, LoadOptions> = groups
+            .iter()
+            .map(|g| (g.wallpaper.clone(), self.load_options(&g.wallpaper)))
+            .collect();
+        let fallback = load_options_for(&self.config, &self.profile(), None);
         if let Err(e) = self.desktop.make_current_none() {
             tracing::error!("{e:#}");
             return;
@@ -145,18 +233,63 @@ impl Service {
             .instances
             .take()
             .expect("instances live until shutdown");
-        let errors = instances.apply(self.desktop.gl(), &groups, assets.as_deref(), &opts);
+        let errors = instances.apply(self.desktop.gl(), &groups, assets.as_deref(), &|w| {
+            opts.get(w).copied().unwrap_or(fallback)
+        });
         self.instances = Some(instances);
         self.failed = errors.into_iter().collect();
         for s in &screens {
             if self.instances().instance_of(&s.name).is_some() {
+                self.need_clear.remove(&s.name);
                 if let Err(e) = self.desktop.show(&s.name, true) {
                     tracing::error!("{}: {e:#}", s.name);
                 }
+            } else if stopped.contains(&s.name) {
+                if !self.desktop.is_parked(&s.name) {
+                    self.need_clear.insert(s.name.clone());
+                }
+                match self.desktop.park(&s.name) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        self.need_clear.remove(&s.name);
+                        self.coverage.forget(&s.name);
+                    }
+                    Err(e) => tracing::error!("{}: {e:#}", s.name),
+                }
             } else {
+                self.need_clear.remove(&s.name);
                 self.desktop.hide(&s.name);
                 self.coverage.forget(&s.name);
             }
+        }
+        self.stopped = stopped;
+    }
+
+    /// Draws the see-through frame of newly stopped screens.
+    fn clear_parked(&mut self) {
+        let ready: Vec<String> = self
+            .need_clear
+            .iter()
+            .filter(|n| self.desktop.is_ready(n))
+            .cloned()
+            .collect();
+        for name in ready {
+            let done = self.desktop.make_current(&name).and_then(|_| {
+                use glow::HasContext;
+                let gl = self.desktop.gl();
+                // SAFETY: the context is current on this thread.
+                unsafe {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                    gl.viewport(0, 0, 1, 1);
+                    gl.clear_color(0.0, 0.0, 0.0, 0.0);
+                    gl.clear(glow::COLOR_BUFFER_BIT);
+                }
+                self.desktop.present(&name)
+            });
+            if let Err(e) = done {
+                tracing::warn!("{name}: {e:#}");
+            }
+            self.need_clear.remove(&name);
         }
     }
 
@@ -164,6 +297,7 @@ impl Service {
         if let DesktopEvent::ScreenRemoved(name) | DesktopEvent::SurfaceClosed(name) = &ev {
             self.coverage.apply(&ev);
             self.draw_errors.remove(name);
+            self.decisions.remove(name);
         }
         match ev {
             DesktopEvent::ScreenAdded(_)
@@ -174,19 +308,10 @@ impl Service {
                 self.regroup();
             }
             DesktopEvent::FrameDone(_) => {}
-            // Acted on once the rules use window states.
-            DesktopEvent::WindowsChanged => {}
+            DesktopEvent::WindowsChanged => self.recheck(),
             DesktopEvent::CoverageChanged(name, f) => {
-                let before = self.pause_of(&name);
-                self.coverage
-                    .apply(&DesktopEvent::CoverageChanged(name.clone(), f));
-                let after = self.pause_of(&name);
-                if before != after {
-                    match after {
-                        Some(r) => tracing::info!("{name}: {r}"),
-                        None => tracing::info!("{name}: showing again"),
-                    }
-                }
+                self.coverage.apply(&DesktopEvent::CoverageChanged(name, f));
+                self.recheck();
             }
         }
     }
@@ -196,12 +321,15 @@ impl Service {
     pub fn poll_power(&mut self) {
         let now = read_power(&self.paths.power);
         if now != self.power {
-            let before = self.load_options();
+            let before = self.profile();
             self.power = now;
             tracing::info!("power: {}", self.power_text());
-            if self.load_options() != before {
+            // Renders whose load options change (the particle cap) load
+            // again; the others stay.
+            if self.profile().max_particles != before.max_particles {
                 self.regroup();
             }
+            self.recheck();
         }
     }
 
@@ -214,18 +342,30 @@ impl Service {
     }
 
     fn drawable(&self, screen: &str) -> bool {
-        self.desktop.is_ready(screen) && self.pause_of(screen).is_none()
+        self.desktop.is_ready(screen) && self.decision(screen) == Decision::Run
     }
 
     /// When the loop should wake to draw, or `None` to sleep until an
     /// event.
     pub fn next_wake(&self, now: Instant) -> Option<Instant> {
+        if self.need_clear.iter().any(|n| self.desktop.is_ready(n)) {
+            return Some(now);
+        }
         let inputs = self.instances().wake_inputs(&|s| self.drawable(s));
-        next_wake(&inputs, self.profile().fps, now)
+        let draw = next_wake(&inputs, self.profile().fps, now);
+        let settle = self.unstop_since.values().map(|t| *t + UNSTOP_DELAY).min();
+        match (draw, settle) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     /// Draws every instance that is due on its ready, unpaused screens.
     pub fn render_due(&mut self, now: Instant) {
+        if self.unstop_since.values().any(|t| now >= *t + UNSTOP_DELAY) {
+            self.recheck();
+        }
+        self.clear_parked();
         let profile = self.profile();
         for id in self.instances().ids() {
             let Some(inst) = self.instances().get(id) else {
@@ -334,12 +474,15 @@ impl Service {
                     && *n >= 30
                 {
                     format!("failed: {e}")
-                } else if wallpaper.is_none() || inst.is_none() {
+                } else if wallpaper.is_none() {
                     "no wallpaper".to_string()
-                } else if let Some(r) = self.pause_of(&s.name) {
-                    format!("paused: {r}")
                 } else {
-                    "showing".to_string()
+                    match self.decision(&s.name) {
+                        Decision::Stop(r) => format!("stopped: {r}"),
+                        _ if inst.is_none() => "no wallpaper".to_string(),
+                        Decision::Pause(r) => format!("paused: {r}"),
+                        Decision::Run => "showing".to_string(),
+                    }
                 };
                 ScreenStatus {
                     name: s.name,
@@ -358,6 +501,7 @@ impl Service {
             paused: self.state.paused,
             power: self.power_text(),
             cover_pause_available: self.desktop.has_overlap_notify(),
+            window_info: self.desktop.has_window_info(),
             config_error: self.config_error.clone(),
             screens,
         }
@@ -367,12 +511,29 @@ impl Service {
         match req {
             Request::Status => Reply::with("status", &self.status()),
             Request::List => {
-                let entries = scan(&library_folders(
+                let mut entries = scan(&library_folders(
                     &self.config.library,
                     &self.paths.data_home,
                 ));
+                let showing: Vec<(String, PathBuf)> = self
+                    .desktop
+                    .screens()
+                    .into_iter()
+                    .filter_map(|s| {
+                        let w = self.state.wallpaper_for(&s.name)?.to_path_buf();
+                        Some((s.name, w))
+                    })
+                    .collect();
+                mark_screens(&mut entries, &showing);
                 Reply::with(format!("{} wallpapers", entries.len()), &entries)
             }
+            Request::Settings => Reply::with("settings", &self.config),
+            Request::SetSettings { settings } => self.set_settings(settings),
+            Request::SetOptions {
+                wallpaper,
+                particle_speed,
+                particle_size,
+            } => self.set_options(wallpaper, particle_speed, particle_size),
             Request::Set { wallpaper, screen } => {
                 if let Err(e) = self.check_screen(&screen) {
                     return Reply::err(e);
@@ -386,7 +547,7 @@ impl Service {
                     Err(e) => return Reply::err(e),
                 };
                 let assets = self.assets();
-                let opts = self.load_options();
+                let opts = self.load_options(&path);
                 if let Err(e) = self.desktop.make_current_none() {
                     return Reply::err(format!("{e:#}"));
                 }
@@ -458,6 +619,72 @@ impl Service {
         }
     }
 
+    /// Saves and applies settings; turns starting at login on or off when
+    /// that changed, keeping the old value if systemd refuses.
+    fn set_settings(&mut self, asked: Settings) -> Reply {
+        let mut asked = asked.validated();
+        let mut notes = Vec::new();
+        if asked.start_at_login != self.config.start_at_login {
+            let exe = std::env::current_exe().map_err(|e| format!("finding wallpaprd: {e}"));
+            let done = exe.and_then(|exe| {
+                set_start_at_login(asked.start_at_login, &exe, &self.paths.config_home)
+            });
+            if let Err(e) = done {
+                asked.start_at_login = self.config.start_at_login;
+                notes.push(format!("start at login not changed: {e}"));
+            }
+        }
+        if asked.gpu != self.config.gpu {
+            notes.push("the graphics card changes when Wallpapr restarts".to_string());
+        }
+        match store_settings(&self.paths.config, asked) {
+            Ok(saved) => {
+                self.config = saved;
+                self.config_error = None;
+                self.regroup();
+                self.recheck();
+                if notes.is_empty() {
+                    Reply::ok("settings saved")
+                } else {
+                    Reply::ok(format!("settings saved ({})", notes.join("; ")))
+                }
+            }
+            Err(e) => Reply::err(e),
+        }
+    }
+
+    /// Saves one wallpaper's particle speed and size (`None` for the
+    /// defaults) and reloads its renders.
+    fn set_options(
+        &mut self,
+        wallpaper: PathBuf,
+        particle_speed: Option<f32>,
+        particle_size: Option<f32>,
+    ) -> Reply {
+        let entries = scan(&library_folders(
+            &self.config.library,
+            &self.paths.data_home,
+        ));
+        if !entries.iter().any(|e| e.path == wallpaper) {
+            return Reply::err(format!("{} is not in your library", wallpaper.display()));
+        }
+        let o = clean_options(crate::state::WallpaperOptions {
+            particle_speed,
+            particle_size,
+        });
+        if o == crate::state::WallpaperOptions::default() {
+            self.state.options.remove(&wallpaper);
+        } else {
+            self.state.options.insert(wallpaper, o);
+        }
+        let saved = self.save_state();
+        self.regroup();
+        match saved {
+            Ok(()) => Reply::ok("options saved"),
+            Err(e) => Reply::err(e),
+        }
+    }
+
     fn snapshot(&mut self, screen: &str, out: &Path) -> Reply {
         if !out.is_absolute() || out.extension().is_none_or(|e| e != "png") {
             return Reply::err("the output must be an absolute path ending in .png");
@@ -465,8 +692,10 @@ impl Service {
         let Some(id) = self.instances().instance_of(screen) else {
             return Reply::err(format!("{screen} shows no wallpaper"));
         };
-        if let Some(r) = self.pause_of(screen) {
-            return Reply::err(format!("{screen} is {r}"));
+        match self.decision(screen) {
+            Decision::Run => {}
+            Decision::Pause(r) => return Reply::err(format!("{screen} is paused: {r}")),
+            Decision::Stop(r) => return Reply::err(format!("{screen} is stopped: {r}")),
         }
         if !self.desktop.is_shown(screen) {
             return Reply::err(format!("{screen} is not on screen yet"));

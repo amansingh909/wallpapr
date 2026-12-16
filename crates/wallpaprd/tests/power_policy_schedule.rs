@@ -2,9 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use wallpapr_ipc::{Action, Settings};
+use wallpapr_ipc::Settings;
 use wallpapr_wayland::DesktopEvent;
-use wallpaprd::policy::{Coverage, PauseReason, Profile, pause_reason, profile};
+use wallpaprd::policy::{Coverage, Profile, profile};
 use wallpaprd::power::{PowerState, read_power};
 use wallpaprd::schedule::{Clock, ScreenView, group, next_wake};
 
@@ -68,43 +68,6 @@ fn no_battery_means_ac() {
         &[("type", "Battery"), ("scope", "Device"), ("capacity", "5")],
     );
     assert_eq!(read_power(r), ac);
-}
-
-#[test]
-fn pause_order() {
-    let mut rules = Settings {
-        battery_below: 20,
-        ..Settings::default()
-    };
-    let low = PowerState {
-        on_ac: false,
-        battery_percent: Some(10),
-    };
-    let ac = PowerState {
-        on_ac: true,
-        battery_percent: Some(10),
-    };
-    assert_eq!(
-        pause_reason(true, 1.0, &low, &rules),
-        Some(PauseReason::User)
-    );
-    assert_eq!(
-        pause_reason(false, 0.96, &low, &rules),
-        Some(PauseReason::Covered)
-    );
-    assert_eq!(
-        pause_reason(false, 0.5, &low, &rules),
-        Some(PauseReason::Battery(20))
-    );
-    assert_eq!(pause_reason(false, 0.5, &ac, &rules), None);
-    assert_eq!(pause_reason(false, 0.94, &ac, &rules), None);
-    rules.battery_below = 0;
-    assert_eq!(pause_reason(false, 0.5, &low, &rules), None);
-    rules.covered = Action::Run;
-    assert_eq!(pause_reason(false, 1.0, &ac, &rules), None);
-    assert_eq!(PauseReason::Covered.to_string(), "covered by windows");
-    assert_eq!(PauseReason::User.to_string(), "paused by you");
-    assert_eq!(PauseReason::Battery(20).to_string(), "battery below 20%");
 }
 
 #[test]
@@ -466,4 +429,14 @@ mod decide_rules {
         };
         assert_eq!(profile(&run, &bat).fps, 30);
     }
+}
+
+#[test]
+fn reason_texts() {
+    use wallpaprd::policy::Reason;
+    // The status texts scripts and the app look for.
+    assert_eq!(Reason::User.to_string(), "paused by you");
+    assert_eq!(Reason::Covered.to_string(), "covered by windows");
+    assert_eq!(Reason::LowBattery(20).to_string(), "battery below 20%");
+    assert_eq!(Reason::Fullscreen.to_string(), "a window is fullscreen");
 }

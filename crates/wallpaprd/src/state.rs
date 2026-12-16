@@ -6,7 +6,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// One wallpaper's own particle speed and size; `None` uses the defaults.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WallpaperOptions {
+    pub particle_speed: Option<f32>,
+    pub particle_size: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
     /// Wallpapers set for one screen, by screen name; `None` means the
@@ -16,6 +24,8 @@ pub struct State {
     /// The wallpaper for every screen without its own entry.
     pub default: Option<PathBuf>,
     pub paused: bool,
+    /// Per-wallpaper options, by wallpaper folder.
+    pub options: BTreeMap<PathBuf, WallpaperOptions>,
 }
 
 impl State {

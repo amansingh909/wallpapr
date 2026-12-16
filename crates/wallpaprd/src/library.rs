@@ -30,6 +30,11 @@ fn entry(dir: &Path) -> LibraryEntry {
                     (t.clone(), Some(format!("unknown wallpaper type: {t}")))
                 }
             };
+            let preview = p
+                .preview
+                .as_deref()
+                .map(|f| dir.join(f))
+                .filter(|f| f.is_file());
             LibraryEntry {
                 path: dir.to_path_buf(),
                 name,
@@ -37,6 +42,8 @@ fn entry(dir: &Path) -> LibraryEntry {
                 kind,
                 playable: reason.is_none(),
                 reason,
+                preview,
+                screens: Vec::new(),
             }
         }
         Err(e) => LibraryEntry {
@@ -46,6 +53,8 @@ fn entry(dir: &Path) -> LibraryEntry {
             kind: "unknown".to_string(),
             playable: false,
             reason: Some(format!("cannot read project.json: {e}")),
+            preview: None,
+            screens: Vec::new(),
         },
     }
 }

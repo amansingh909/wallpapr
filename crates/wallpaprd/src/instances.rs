@@ -20,6 +20,8 @@ pub struct Instance {
     /// The size it renders at before the render scale.
     pub size: (u32, u32),
     pub screens: Vec<String>,
+    /// The options it was loaded with.
+    opts: LoadOptions,
     last_draw: Option<Instant>,
     frame: u64,
     recent: VecDeque<Instant>,
@@ -30,7 +32,6 @@ pub struct Instances {
     list: Vec<Instance>,
     next_id: u32,
     presenter: Presenter,
-    opts: LoadOptions,
 }
 
 const FPS_WINDOW: Duration = Duration::from_secs(5);
@@ -41,7 +42,6 @@ impl Instances {
             list: Vec::new(),
             next_id: 1,
             presenter: Presenter::new(gl)?,
-            opts: LoadOptions::default(),
         })
     }
 
@@ -77,6 +77,7 @@ impl Instances {
             clock: Clock::default(),
             size: (1, 1),
             screens: Vec::new(),
+            opts: *opts,
             last_draw: None,
             frame: 0,
             recent: VecDeque::new(),
@@ -102,23 +103,24 @@ impl Instances {
     }
 
     /// Matches loaded wallpapers to `groups`: keeps those still used,
-    /// loads new ones, frees the rest. Changed load options reload
-    /// everything. Returns `(screen, error)` for screens whose wallpaper
-    /// failed to load.
+    /// loads new ones, frees the rest. `opts_for` gives each wallpaper's
+    /// load options; a render whose options changed is loaded again.
+    /// Returns `(screen, error)` for screens whose wallpaper failed to load.
     pub fn apply(
         &mut self,
         gl: &glow::Context,
         groups: &[Group],
         assets: Option<&Path>,
-        opts: &LoadOptions,
+        opts_for: &dyn Fn(&Path) -> LoadOptions,
     ) -> Vec<(String, String)> {
-        if *opts != self.opts {
-            for inst in self.list.drain(..) {
+        let mut old: Vec<Instance> = Vec::new();
+        for inst in std::mem::take(&mut self.list) {
+            if inst.opts == opts_for(&inst.wallpaper) {
+                old.push(inst);
+            } else {
                 inst.renderer.destroy(gl);
             }
-            self.opts = *opts;
         }
-        let mut old: Vec<Instance> = std::mem::take(&mut self.list);
         let mut errors = Vec::new();
         // Match in passes over every group: first renders that already
         // serve one of the group's screens, then ones of the same size,
@@ -146,7 +148,7 @@ impl Instances {
         for (g, found) in groups.iter().zip(matched) {
             let inst = match found {
                 Some(i) => Ok(i),
-                None => self.load_instance(gl, &g.wallpaper, assets, opts),
+                None => self.load_instance(gl, &g.wallpaper, assets, &opts_for(&g.wallpaper)),
             };
             match inst {
                 Ok(mut inst) => {

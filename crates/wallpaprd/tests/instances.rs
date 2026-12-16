@@ -39,7 +39,7 @@ fn apply_loads_and_shares() {
         gl.gl(),
         &group(&views(Some(&gtr), Some(&gtr))),
         Some(&a),
-        &opts,
+        &|_| opts,
     );
     assert!(errors.is_empty(), "{errors:?}");
     // Different sizes: one render per screen, each at its own size.
@@ -69,14 +69,14 @@ fn apply_drops_and_regroups() {
         gl.gl(),
         &group(&views(Some(&gtr), Some(&gtr))),
         Some(&a),
-        &opts,
+        &|_| opts,
     );
     let first = inst.instance_of("eDP-1").unwrap();
     let errors = inst.apply(
         gl.gl(),
         &group(&views(Some(&gtr), Some(&beach))),
         Some(&a),
-        &opts,
+        &|_| opts,
     );
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(inst.count(), 2);
@@ -88,7 +88,9 @@ fn apply_drops_and_regroups() {
     assert_ne!(inst.instance_of("HDMI-A-2"), Some(first));
     let drawn = inst.draw(gl.gl(), first, Instant::now(), 1.0).unwrap();
     assert_eq!((drawn.width, drawn.height), (1920, 1080));
-    inst.apply(gl.gl(), &group(&views(Some(&gtr), None)), Some(&a), &opts);
+    inst.apply(gl.gl(), &group(&views(Some(&gtr), None)), Some(&a), &|_| {
+        opts
+    });
     assert_eq!(inst.count(), 1);
     assert_eq!(inst.instance_of("HDMI-A-2"), None);
     assert_eq!(gl.error(), None);
@@ -104,7 +106,9 @@ fn failed_set_keeps_previous() {
     let empty = tempfile::tempdir().unwrap();
     let mut inst = Instances::new(gl.gl()).unwrap();
     let opts = LoadOptions::default();
-    inst.apply(gl.gl(), &group(&views(Some(&gtr), None)), Some(&a), &opts);
+    inst.apply(gl.gl(), &group(&views(Some(&gtr), None)), Some(&a), &|_| {
+        opts
+    });
     let before = inst.instance_of("eDP-1").unwrap();
     let err = inst
         .load(gl.gl(), &beach, Some(empty.path()), &opts)
@@ -140,7 +144,7 @@ fn failed_draw_still_waits() {
         size: (60000, 60000),
         wallpaper: Some(gtr.clone()),
     }];
-    let errors = inst.apply(gl.gl(), &group(&huge), Some(&a), &opts);
+    let errors = inst.apply(gl.gl(), &group(&huge), Some(&a), &|_| opts);
     assert!(errors.is_empty(), "{errors:?}");
     let id = inst.instance_of("huge").unwrap();
     let now = Instant::now();
@@ -166,7 +170,7 @@ fn a_screen_keeps_its_render_when_another_joins() {
         gl.gl(),
         &group(&views(Some(&gtr), Some(&beach))),
         Some(&a),
-        &opts,
+        &|_| opts,
     );
     let laptop = inst.instance_of("eDP-1").unwrap();
     // The big screen switches to gtr too: the laptop screen must keep its
@@ -175,7 +179,7 @@ fn a_screen_keeps_its_render_when_another_joins() {
         gl.gl(),
         &group(&views(Some(&gtr), Some(&gtr))),
         Some(&a),
-        &opts,
+        &|_| opts,
     );
     assert_eq!(inst.instance_of("eDP-1"), Some(laptop));
     assert_ne!(inst.instance_of("HDMI-A-2"), Some(laptop));

@@ -5,6 +5,7 @@ pub mod json;
 pub mod noise;
 pub mod sim;
 pub mod system;
+pub mod vertices;
 
 use std::collections::HashMap;
 

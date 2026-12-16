@@ -1,4 +1,4 @@
-//! The About page: what Wallpapr is, its license, and credits.
+//! The About page: what Wallpapr is, who made it, its license, and credits.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -50,6 +50,20 @@ pub const CREDITS: &[Credit] = &[
     },
 ];
 
+pub const AUTHOR: &str = "Aman Singh";
+pub const AUTHOR_URL: &str = "https://github.com/amansingh909";
+
+/// "Made by" with the maker's GitHub page as a link.
+fn author_markup() -> String {
+    let shown = AUTHOR_URL.trim_start_matches("https://");
+    format!(
+        "Made by {} · <a href=\"{}\">{}</a>",
+        escape(AUTHOR),
+        escape(AUTHOR_URL),
+        escape(shown)
+    )
+}
+
 fn escape(s: &str) -> String {
     glib::markup_escape_text(s).to_string()
 }
@@ -83,8 +97,13 @@ pub fn page() -> gtk::Widget {
         .label("Free software under the MIT license.")
         .css_classes(["dim-label"])
         .build();
+    let author = gtk::Label::builder()
+        .use_markup(true)
+        .label(author_markup())
+        .build();
     page.append(&title);
     page.append(&version);
+    page.append(&author);
     page.append(&what);
     page.append(&license);
     page.append(
@@ -128,6 +147,16 @@ pub fn page() -> gtk::Widget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn author_line_names_the_maker_and_links_to_github() {
+        let m = author_markup();
+        assert!(m.starts_with("Made by Aman Singh"), "{m}");
+        assert!(
+            m.contains("<a href=\"https://github.com/amansingh909\">github.com/amansingh909</a>"),
+            "{m}"
+        );
+    }
 
     #[test]
     fn credits_cover_the_notices() {

@@ -174,6 +174,8 @@ impl Service {
                 self.regroup();
             }
             DesktopEvent::FrameDone(_) => {}
+            // Acted on once the rules use window states.
+            DesktopEvent::WindowsChanged => {}
             DesktopEvent::CoverageChanged(name, f) => {
                 let before = self.pause_of(&name);
                 self.coverage

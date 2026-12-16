@@ -34,8 +34,11 @@ use crate::cosmic::overlap_notify::zcosmic_overlap_notification_v1::{
     self, ZcosmicOverlapNotificationV1,
 };
 use crate::cosmic::overlap_notify::zcosmic_overlap_notify_v1::ZcosmicOverlapNotifyV1;
+use crate::cosmic::toplevel_info::zcosmic_toplevel_handle_v1::{self, ZcosmicToplevelHandleV1};
+use crate::cosmic::toplevel_info::zcosmic_toplevel_info_v1::{self, ZcosmicToplevelInfoV1};
 use crate::gl::WindowGl;
 use crate::overlap::{OverlapTracker, Rect, covered_fraction};
+use crate::windows::{ScreenWindows, WindowTracker};
 
 /// Something that happened on the desktop.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +53,9 @@ pub enum DesktopEvent {
     CoverageChanged(String, f32),
     /// The compositor closed a screen's surface; it is hidden now.
     SurfaceClosed(String),
+    /// A window became or stopped being fullscreen, maximized or focused,
+    /// or moved between screens.
+    WindowsChanged,
 }
 
 /// A screen as the service sees it.
@@ -104,6 +110,11 @@ pub struct Desktop {
     viewporter: Option<WpViewporter>,
     toplevels: ForeignToplevelList,
     overlap_notify: Option<ZcosmicOverlapNotifyV1>,
+    toplevel_info: Option<ZcosmicToplevelInfoV1>,
+    /// Per-window info objects, by the window list handle's id.
+    window_info: std::collections::HashMap<u32, ZcosmicToplevelHandleV1>,
+    windows: WindowTracker,
+    windows_dirty: bool,
     qh: QueueHandle<Desktop>,
     screens: Vec<Screen>,
     events: Vec<DesktopEvent>,
@@ -130,6 +141,9 @@ pub fn connect() -> anyhow::Result<(Connection, EventQueue<Desktop>, Desktop)> {
     let overlap_notify = globals
         .bind::<ZcosmicOverlapNotifyV1, _, _>(&qh, 1..=1, ())
         .ok();
+    let toplevel_info = globals
+        .bind::<ZcosmicToplevelInfoV1, _, _>(&qh, 2..=2, ())
+        .ok();
     let wl_display = conn.backend().display_ptr() as *mut std::ffi::c_void;
     let gl = WindowGl::new(wl_display)?;
     let mut desktop = Desktop {
@@ -142,6 +156,10 @@ pub fn connect() -> anyhow::Result<(Connection, EventQueue<Desktop>, Desktop)> {
         viewporter,
         toplevels,
         overlap_notify,
+        toplevel_info,
+        window_info: std::collections::HashMap::new(),
+        windows: WindowTracker::default(),
+        windows_dirty: false,
         qh,
         screens: Vec::new(),
         events: Vec::new(),
@@ -386,9 +404,55 @@ impl Desktop {
         }
     }
 
+    /// Whether the compositor reports window states (COSMIC does).
+    pub fn has_window_info(&self) -> bool {
+        self.toplevel_info.is_some()
+    }
+
+    /// What windows are doing on a screen. While the screen shows a
+    /// surface with overlap reports, only windows those reports place on it
+    /// count, so windows on other workspaces do not.
+    pub fn window_facts(&self, screen: &str) -> ScreenWindows {
+        match self.index(screen).map(|i| &self.screens[i]) {
+            Some(s) if s.shown.as_ref().is_some_and(|sh| sh.overlap.is_some()) => {
+                let tracker = &s.tracker;
+                self.windows
+                    .facts_where(screen, &|id| tracker.has_toplevel(id))
+            }
+            _ => self.windows.facts(screen),
+        }
+    }
+
+    /// Asks for the window state object of every window not yet followed.
+    fn follow_windows(&mut self) {
+        // COSMIC sends the info object's `done` only after windows were
+        // asked for, so they are asked for as soon as they are listed.
+        let Some(info) = self.toplevel_info.clone() else {
+            return;
+        };
+        for handle in self.toplevels.toplevels().to_vec() {
+            let id = handle.id().protocol_id();
+            if !self.window_info.contains_key(&id) {
+                let obj = info.get_cosmic_toplevel(&handle, &self.qh, id);
+                self.window_info.insert(id, obj);
+            }
+        }
+    }
+
+    fn screen_of_output(&self, output: &WlOutput) -> Option<String> {
+        self.screens
+            .iter()
+            .find(|s| &s.output == output)
+            .map(|s| s.name.clone())
+    }
+
     /// Events since the last call, ending with one `CoverageChanged` for
-    /// each screen whose covered fraction changed.
+    /// each screen whose covered fraction changed and one `WindowsChanged`
+    /// when any window state changed.
     pub fn take_events(&mut self) -> Vec<DesktopEvent> {
+        if std::mem::take(&mut self.windows_dirty) {
+            self.events.push(DesktopEvent::WindowsChanged);
+        }
         for i in 0..self.screens.len() {
             if !self.screens[i].coverage_dirty {
                 continue;
@@ -581,6 +645,8 @@ impl OutputHandler for Desktop {
             if let Some(sh) = s.shown {
                 self.drop_shown(sh);
             }
+            self.windows.screen_removed(&s.name);
+            self.windows_dirty = true;
             self.events.push(DesktopEvent::ScreenRemoved(s.name));
         }
     }
@@ -719,6 +785,7 @@ impl ForeignToplevelListHandler for Desktop {
         _: &QueueHandle<Self>,
         _: ExtForeignToplevelHandleV1,
     ) {
+        self.follow_windows();
     }
 
     fn update_toplevel(
@@ -740,6 +807,65 @@ impl ForeignToplevelListHandler for Desktop {
             s.tracker.toplevel_closed(id);
             s.coverage_dirty = true;
         }
+        if let Some(obj) = self.window_info.remove(&id) {
+            obj.destroy();
+        }
+        self.windows.closed(id);
+        self.windows_dirty = true;
+    }
+}
+
+impl Dispatch<ZcosmicToplevelInfoV1, ()> for Desktop {
+    fn event(
+        state: &mut Self,
+        _: &ZcosmicToplevelInfoV1,
+        event: zcosmic_toplevel_info_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zcosmic_toplevel_info_v1::Event::Done = event {
+            state.follow_windows();
+        }
+    }
+
+    wayland_client::event_created_child!(Desktop, ZcosmicToplevelInfoV1, [
+        zcosmic_toplevel_info_v1::EVT_TOPLEVEL_OPCODE => (ZcosmicToplevelHandleV1, u32::MAX)
+    ]);
+}
+
+impl Dispatch<ZcosmicToplevelHandleV1, u32> for Desktop {
+    fn event(
+        state: &mut Self,
+        _: &ZcosmicToplevelHandleV1,
+        event: zcosmic_toplevel_handle_v1::Event,
+        id: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zcosmic_toplevel_handle_v1::Event as E;
+        match event {
+            E::State { state: raw } => {
+                let states: Vec<u32> = raw
+                    .chunks_exact(4)
+                    .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+                state.windows.state(*id, &states);
+            }
+            E::OutputEnter { output } => {
+                if let Some(name) = state.screen_of_output(&output) {
+                    state.windows.output_enter(*id, &name);
+                }
+            }
+            E::OutputLeave { output } => {
+                if let Some(name) = state.screen_of_output(&output) {
+                    state.windows.output_leave(*id, &name);
+                }
+            }
+            E::Closed => state.windows.closed(*id),
+            _ => return,
+        }
+        state.windows_dirty = true;
     }
 }
 

@@ -85,6 +85,11 @@ impl OverlapTracker {
         self.layers.remove(ident);
     }
 
+    /// Whether a window currently overlaps the surface.
+    pub fn has_toplevel(&self, id: u32) -> bool {
+        self.toplevels.contains_key(&id)
+    }
+
     pub fn rects(&self) -> Vec<Rect> {
         self.toplevels
             .values()

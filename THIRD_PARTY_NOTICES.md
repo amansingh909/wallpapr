@@ -119,6 +119,7 @@ SOFTWARE.
 
 - Source: https://github.com/pop-os/cosmic-protocols at 7410f60f26c711ee4b69e42453cb913fbfeb1922
 - unstable/cosmic-overlap-notify-unstable-v1.xml -> crates/wallpapr-wayland/protocols/cosmic-overlap-notify-unstable-v1.xml (unchanged; Wallpapr generates its client bindings from it)
+- unstable/cosmic-toplevel-info-unstable-v1.xml -> crates/wallpapr-wayland/protocols/cosmic-toplevel-info-v2.xml (trimmed to version 2: the version 3 events removed, the workspace events' arguments untyped; same notice)
 
 Its notice, as it appears in the file:
 

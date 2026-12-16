@@ -7,9 +7,9 @@ use wallpapr_formats::{Project, Vfs};
 use wallpapr_render::egl::HeadlessGl;
 use wallpapr_render::gl::GlCaps;
 use wallpapr_render::material::LoadCtx;
-use wallpapr_render::particles::ParticleSystem;
+use wallpapr_render::particles::Particles;
 use wallpapr_render::textures::TextureCache;
-use wallpapr_testdata::require;
+use wallpapr_testdata::{assets, require};
 
 fn context() -> Option<HeadlessGl> {
     HeadlessGl::new(None)
@@ -39,9 +39,9 @@ fn particle_wallpaper(dir: &Path, def_json: &str) {
 fn try_load(
     gl: &HeadlessGl,
     dir: &Path,
-) -> anyhow::Result<(ParticleSystem, Vec<wallpapr_render::Skipped>)> {
+) -> anyhow::Result<(Particles, Vec<wallpapr_render::Skipped>)> {
     let project = Project::load(dir).unwrap();
-    let vfs = Vfs::new(&project, None).unwrap();
+    let vfs = Vfs::new(&project, assets()).unwrap();
     let scene = Scene::parse(&vfs.read("scene.json").unwrap()).unwrap();
     let obj = &scene.objects[0];
     let ObjectKind::Particle(p) = &obj.kind else {
@@ -57,11 +57,12 @@ fn try_load(
         cache: &mut cache,
         props: &project.properties,
     };
-    let world = Mat4::from_translation(glam::Vec3::new(960.0, 540.0, 0.0));
-    ParticleSystem::load(&mut ctx, obj, &def, world, None)
+    let (mut p, skipped) = Particles::load(&mut ctx, obj, &def, 11, None)?;
+    p.set_world(Mat4::from_translation(glam::Vec3::new(960.0, 540.0, 0.0)));
+    Ok((p, skipped))
 }
 
-fn load(gl: &HeadlessGl, dir: &Path) -> (ParticleSystem, Vec<wallpapr_render::Skipped>) {
+fn load(gl: &HeadlessGl, dir: &Path) -> (Particles, Vec<wallpapr_render::Skipped>) {
     try_load(gl, dir).unwrap()
 }
 
@@ -74,33 +75,36 @@ const SIMPLE: &str = r#"{"material":"materials/dot.json","maxcount":100,
 
 #[test]
 fn sim_is_deterministic() {
+    require!(assets());
     let gl = require!(context());
     let tmp = tempfile::tempdir().unwrap();
     particle_wallpaper(tmp.path(), SIMPLE);
     let (mut a, _) = load(&gl, tmp.path());
     let (mut b, _) = load(&gl, tmp.path());
-    for i in 0..100 {
-        let t = i as f32 / 30.0;
-        a.update(1.0 / 30.0, t, [960.0, 540.0]);
-        b.update(1.0 / 30.0, t, [960.0, 540.0]);
+    for _ in 0..100 {
+        a.update(1.0 / 30.0, [960.0, 540.0]);
+        b.update(1.0 / 30.0, [960.0, 540.0]);
     }
-    assert!(a.alive() > 0);
-    assert_eq!(a.particles(), b.particles());
+    let n = a.sys.active_count();
+    assert!(n > 0);
+    assert_eq!(n, b.sys.active_count());
+    assert_eq!(a.sys.pos[..n], b.sys.pos[..n]);
     a.destroy(gl.gl());
     b.destroy(gl.gl());
 }
 
 #[test]
 fn rate_and_lifetime() {
+    require!(assets());
     let gl = require!(context());
     let tmp = tempfile::tempdir().unwrap();
     particle_wallpaper(tmp.path(), SIMPLE);
     let (mut sys, skipped) = load(&gl, tmp.path());
     assert!(skipped.is_empty(), "{skipped:?}");
-    for i in 0..150 {
-        sys.update(1.0 / 30.0, i as f32 / 30.0, [960.0, 540.0]);
+    for _ in 0..150 {
+        sys.update(1.0 / 30.0, [960.0, 540.0]);
     }
-    let alive = sys.alive();
+    let alive = sys.sys.active_count();
     assert!(
         (8..=12).contains(&alive),
         "{alive} particles alive after 5 s"
@@ -110,6 +114,7 @@ fn rate_and_lifetime() {
 
 #[test]
 fn unknown_pieces_are_reported() {
+    require!(assets());
     let gl = require!(context());
     let tmp = tempfile::tempdir().unwrap();
     let def = SIMPLE.replace(
@@ -127,6 +132,7 @@ fn unknown_pieces_are_reported() {
 
 #[test]
 fn missing_particle_material_is_an_error() {
+    require!(assets());
     let gl = require!(context());
     let tmp = tempfile::tempdir().unwrap();
     particle_wallpaper(
@@ -147,7 +153,8 @@ fn missing_particle_material_is_an_error() {
 }
 
 #[test]
-fn diagnostics_match_what_the_simulator_runs() {
+fn unknown_pieces_and_unsupported_renderers_are_listed() {
+    require!(assets());
     let gl = require!(context());
     let tmp = tempfile::tempdir().unwrap();
     let def = SIMPLE
@@ -167,14 +174,16 @@ fn diagnostics_match_what_the_simulator_runs() {
     let (sys, skipped) = load(&gl, tmp.path());
     let text = format!("{skipped:?}");
     assert!(
-        text.contains("collisionplane"),
-        "the simulator ignores collisionplane: {text}"
+        text.contains("rope"),
+        "ropes are drawn as sprites for now: {text}"
     );
-    for runs in ["collisionsphere", "hsvcolorrandom", "rope"] {
-        assert!(
-            !text.contains(runs),
-            "{runs} runs in the simulator but was reported: {text}"
-        );
+    // Pieces the reader does not know are not run, so they are listed.
+    for not_run in ["collisionsphere", "hsvcolorrandom"] {
+        assert!(text.contains(not_run), "{not_run} does not run: {text}");
     }
+    assert!(
+        !text.contains("collisionplane"),
+        "collisionplane runs in the simulator but was reported: {text}"
+    );
     sys.destroy(gl.gl());
 }

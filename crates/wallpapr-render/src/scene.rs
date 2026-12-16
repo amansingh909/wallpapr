@@ -10,8 +10,7 @@ use crate::effect::{EffectInputs, LayerCanvases};
 use crate::gl::{Canvas, CanvasPool, GlCaps, Program, Quad};
 use crate::layer::ImageLayer;
 use crate::material::{Blend, CompiledPass, DrawUniforms, LoadCtx, TextureSource};
-use crate::particles::ParticleSystem;
-use crate::particles::draw::ParticleDraw;
+use crate::particles::Particles;
 use crate::textures::TextureCache;
 use crate::transform::{layer_matrix, world_matrices};
 use crate::{Diagnostics, Drawn, Frame, LoadOptions, Skipped};
@@ -60,8 +59,7 @@ pub struct SceneRenderer {
     zoom: f32,
     clear: [f32; 4],
     layers: Vec<ImageLayer>,
-    systems: Vec<(usize, ParticleSystem)>,
-    particle_draw: Option<ParticleDraw>,
+    systems: Vec<(usize, Particles)>,
     /// Layers and particle systems in scene object order.
     draw_order: Vec<DrawItem>,
     diagnostics: Diagnostics,
@@ -114,7 +112,7 @@ impl SceneRenderer {
         let mut cache = TextureCache::default();
         let mut diagnostics = Diagnostics::default();
         let mut layers = Vec::new();
-        let mut systems: Vec<(usize, ParticleSystem)> = Vec::new();
+        let mut systems: Vec<(usize, Particles)> = Vec::new();
         let mut first_error: Option<anyhow::Error> = None;
         let mut drawable = 0usize;
         let op = &scene.general.orthogonal_projection;
@@ -167,18 +165,15 @@ impl SceneRenderer {
                             cache: &mut cache,
                             props: &props,
                         };
+                        // A fixed seed per object: the same scene always
+                        // starts the same, and its systems differ.
+                        let seed = 0x9E37_79B9_7F4A_7C15u64.wrapping_mul(i as u64 + 1);
                         let loaded = def.and_then(|d| {
-                            ParticleSystem::load(
-                                &mut ctx,
-                                obj,
-                                &d,
-                                load_worlds[i],
-                                opts.max_particles,
-                            )
+                            Particles::load(&mut ctx, obj, &d, seed, opts.max_particles)
                         });
                         match loaded {
                             Ok((mut sys, skipped)) => {
-                                sys.set_ortho([ortho.x, ortho.y]);
+                                sys.set_world(load_worlds[i]);
                                 diagnostics.skipped.extend(skipped);
                                 systems.push((i, sys));
                             }
@@ -222,11 +217,6 @@ impl SceneRenderer {
             .collect();
         draw_order.sort_by_key(|(oi, _)| *oi);
         let draw_order = draw_order.into_iter().map(|(_, d)| d).collect();
-        let particle_draw = if systems.is_empty() {
-            None
-        } else {
-            Some(ParticleDraw::new(gl)?)
-        };
         let g = &scene.general;
         let cc = g.clear_color.resolve(&props);
         let clear = if g.clear_enabled {
@@ -251,7 +241,6 @@ impl SceneRenderer {
             clear,
             layers,
             systems,
-            particle_draw,
             draw_order,
             diagnostics,
             scene_canvas: None,
@@ -348,8 +337,8 @@ impl SceneRenderer {
                     let pointer_world =
                         [pointer[0] * self.ortho.x, (1.0 - pointer[1]) * self.ortho.y];
                     let sys = &mut self.systems[pi].1;
-                    sys.set_transform(worlds[oi]);
-                    sys.update(frame.delta as f32, frame.time as f32, pointer_world);
+                    sys.set_world(worlds[oi]);
+                    sys.update(frame.delta as f32, pointer_world);
                     let copy = if sys.refract() {
                         Self::canvas_for(&mut self.frame_copy, &mut self.pool, gl, w, h)?;
                         let (src, dst) = (
@@ -378,9 +367,25 @@ impl SceneRenderer {
                         None
                     };
                     self.scene_canvas.as_ref().unwrap().bind(gl);
-                    if let Some(pd) = self.particle_draw.as_mut() {
-                        pd.draw(gl, &self.systems[pi].1, &view_proj, copy);
-                    }
+                    let base = DrawUniforms {
+                        mvp: view_proj,
+                        model: Mat4::IDENTITY,
+                        view_proj,
+                        time: frame.time as f32,
+                        frametime: frame.delta as f32,
+                        daytime,
+                        pointer,
+                        target_size: (w, h),
+                        color: [1.0, 1.0, 1.0],
+                        alpha: 1.0,
+                        brightness: 1.0,
+                        texture_sizes: [(0, 0); 8],
+                        effect_projection_inverse: Mat4::IDENTITY,
+                    };
+                    let centre = Vec2::new(self.ortho.x * 0.5, self.ortho.y * 0.5);
+                    self.systems[pi]
+                        .1
+                        .draw(gl, &base, centre, copy, (w, h), &self.props);
                     continue;
                 }
             };
@@ -537,9 +542,6 @@ impl SceneRenderer {
     pub fn destroy(self, gl: &glow::Context) {
         for (_, sys) in self.systems {
             sys.destroy(gl);
-        }
-        if let Some(pd) = self.particle_draw {
-            pd.destroy(gl);
         }
         for l in self.layers {
             l.destroy(gl);

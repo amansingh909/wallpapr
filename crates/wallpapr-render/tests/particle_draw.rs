@@ -9,7 +9,7 @@ use wallpapr_render::camera::{Rect, projection};
 use wallpapr_render::egl::HeadlessGl;
 use wallpapr_render::gl::{Canvas, GlCaps};
 use wallpapr_render::material::{DrawUniforms, LoadCtx};
-use wallpapr_render::particles::draw2::LiteralParticles;
+use wallpapr_render::particles::Particles;
 use wallpapr_render::particles::system::ResolvedInstanceOverride;
 use wallpapr_render::textures::TextureCache;
 use wallpapr_testdata::{assets, require};
@@ -53,7 +53,7 @@ fn one(size: f32, renderer: &str, velocity: &str) -> ParticleDef {
     .unwrap()
 }
 
-fn load(gl: &HeadlessGl, dir: &Path, def: &ParticleDef) -> anyhow::Result<LiteralParticles> {
+fn load(gl: &HeadlessGl, dir: &Path, def: &ParticleDef) -> anyhow::Result<Particles> {
     let project = Project::load(dir).unwrap();
     let vfs = Vfs::new(&project, assets()).unwrap();
     let caps = GlCaps::query(gl.gl());
@@ -65,12 +65,12 @@ fn load(gl: &HeadlessGl, dir: &Path, def: &ParticleDef) -> anyhow::Result<Litera
         cache: &mut cache,
         props: &project.properties,
     };
-    LiteralParticles::load(&mut ctx, def, &ResolvedInstanceOverride::default(), 5, None)
+    Particles::load_def(&mut ctx, def, &ResolvedInstanceOverride::default(), 5, None)
 }
 
 /// Draws the system centred in a `side` x `side` scene and returns the
 /// picture, top row first.
-fn draw(gl: &HeadlessGl, p: &mut LiteralParticles, side: u32, steps: usize) -> image::RgbaImage {
+fn draw(gl: &HeadlessGl, p: &mut Particles, side: u32, steps: usize) -> image::RgbaImage {
     let s = side as f32;
     p.set_world(Mat4::from_translation(Vec3::new(s / 2.0, s / 2.0, 0.0)));
     for _ in 0..steps {

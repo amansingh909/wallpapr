@@ -1,232 +1,268 @@
-// Ported from anima src/render/scene.rs at 6162cad (MIT, see THIRD_PARTY_NOTICES.md), changed for Wallpapr.
-//! Drawing packed particle instances with anima's particle shader.
+//! Particle systems drawn with Wallpaper Engine's own `genericparticle`
+//! shader: the simulator gives each particle's centre, size, rotation,
+//! velocity and life, and the shader builds the quad, the trail, the
+//! sprite sheet frame and the refraction exactly as Wallpaper Engine does.
 
-use glam::Mat4;
+use std::collections::HashMap;
+
+use anyhow::Context as _;
+use glam::{Mat4, Vec2, Vec3};
 use glow::HasContext;
+use wallpapr_formats::UserProperties;
+use wallpapr_formats::material::MaterialData;
+use wallpapr_formats::particle::{ParticleDef, ParticleRenderer};
 
-use super::ParticleSystem;
-use crate::gl::Program;
-use crate::material::Blend;
+use super::system::{ParticleSystem, ResolvedInstanceOverride};
+use super::vertices::{ParticleVertex, build};
+use crate::gl::program::{
+    ATTR_COLOR, ATTR_POSITION, ATTR_TEXCOORD, ATTR_TEXCOORD_C1, ATTR_TEXCOORD_C2,
+};
+use crate::material::{CompiledPass, DrawUniforms, LoadCtx, PassOverrides, TextureSource};
 
-/// Floats per instance: center (2), axes (4), color (4), uv rect (4).
-pub const INSTANCE_FLOATS: usize = 14;
+/// Eye height above a 2D scene, so trail tangents are well defined.
+const EYE_Z: f32 = 10_000.0;
 
-const PARTICLE_VS: &str = r#"#version 300 es
-precision highp float;
-layout(location = 0) in vec2 a_quad;
-layout(location = 1) in vec2 a_center;  // scene x, y
-layout(location = 2) in vec4 a_axes;    // right.x, right.y, up.x, up.y
-layout(location = 3) in vec4 a_color;
-layout(location = 4) in vec4 a_uv_rect; // u0, v0, u_size, v_size
-uniform mat4 u_view_proj;
-out vec2 v_uv;
-out vec2 v_local_uv;
-out vec4 v_color;
-out vec2 v_screen_uv;
-out vec2 v_tangent_right;
-out vec2 v_tangent_up;
-void main() {
-    vec2 world = a_center + a_quad.x * a_axes.xy + a_quad.y * a_axes.zw;
-    gl_Position = u_view_proj * vec4(world, 0.0, 1.0);
-    vec2 ndc = gl_Position.xy / gl_Position.w;
-    vec2 quad_uv = vec2(a_quad.x * 0.5 + 0.5, 0.5 - a_quad.y * 0.5);
-    v_local_uv = quad_uv;
-    v_uv = a_uv_rect.xy + quad_uv * a_uv_rect.zw;
-    v_color = a_color;
-    v_screen_uv = ndc * 0.5 + 0.5;
-    float lx = max(length(a_axes.xy), 1e-4);
-    float ly = max(length(a_axes.zw), 1e-4);
-    v_tangent_right = a_axes.xy / lx;
-    v_tangent_up = a_axes.zw / ly;
-}
-"#;
-
-const PARTICLE_FS: &str = r#"#version 300 es
-precision highp float;
-in vec2 v_uv;
-in vec2 v_local_uv;
-in vec4 v_color;
-in vec2 v_screen_uv;
-in vec2 v_tangent_right;
-in vec2 v_tangent_up;
-uniform int u_shape;
-uniform int u_has_tex;
-uniform int u_is_r8;
-uniform int u_refract;
-uniform int u_has_normal;
-uniform float u_refract_amount;
-uniform float u_overbright;
-uniform int u_premul;
-uniform sampler2D u_tex;
-uniform sampler2D u_scene;
-uniform sampler2D u_normal;
-out vec4 fragColor;
-void main() {
-    if (u_has_tex == 1) {
-        vec4 color = texture(u_tex, v_uv);
-        if (u_is_r8 == 1) {
-            color = vec4(1.0, 1.0, 1.0, color.r);
-        }
-        color *= v_color;
-        if (u_refract == 1) {
-            vec2 off = vec2(0.0);
-            if (u_has_normal == 1) {
-                vec4 n = texture(u_normal, v_uv);
-                n.xw = n.wx;
-                n.xy = n.xy * 2.0 - 1.0;
-                vec2 disp = v_tangent_right * n.x + v_tangent_up * n.y;
-                off = vec2(disp.x, -disp.y) * u_refract_amount * n.a * v_color.a;
-            }
-            vec2 ruv = clamp(v_screen_uv + off, vec2(0.001), vec2(0.999));
-            color.rgb *= texture(u_scene, ruv).rgb;
-        }
-        color.rgb *= u_overbright;
-        if (u_premul == 1) {
-            color.rgb *= color.a;
-        }
-        fragColor = color;
-        return;
-    }
-    vec2 p = v_local_uv * 2.0 - 1.0;
-    float alpha = 1.0;
-    if (u_shape == 1) {
-        float d = abs(p.x) * 3.5 + abs(p.y);
-        alpha = smoothstep(1.0, 0.1, d);
-    } else if (u_shape == 2) {
-        float r = length(p);
-        float rays = max(0.0, 1.0 - abs(p.x * p.y * 6.0));
-        alpha = smoothstep(1.0, 0.0, r) * 0.7 + rays * smoothstep(1.0, 0.0, r) * 0.5;
-    } else {
-        float r = length(p);
-        alpha = smoothstep(1.0, 0.05, r);
-    }
-    vec4 out_c = vec4(v_color.rgb * u_overbright, v_color.a * alpha);
-    if (u_premul == 1) {
-        out_c.rgb *= out_c.a;
-    }
-    fragColor = out_c;
-}
-"#;
-
-/// The shared program and buffers every particle system draws with.
-pub struct ParticleDraw {
-    program: Program,
+/// One particle system and everything needed to draw it.
+pub struct Particles {
+    pub sys: ParticleSystem,
+    pass: CompiledPass,
     vao: glow::VertexArray,
-    quad_vbo: glow::Buffer,
-    inst_vbo: glow::Buffer,
+    vbo: glow::Buffer,
+    ibo: glow::Buffer,
+    verts: Vec<ParticleVertex>,
+    indices: Vec<u32>,
+    world: Mat4,
+    /// `g_RenderVar0`: trail length factor, maximum and minimum.
+    render_var0: [f32; 4],
+    /// `g_RenderVar1`: sprite frame width and height (uv), frame count,
+    /// frame height over width.
+    render_var1: [f32; 4],
+    refract: bool,
 }
 
-impl ParticleDraw {
-    pub fn new(gl: &glow::Context) -> anyhow::Result<ParticleDraw> {
-        let program = Program::new(gl, PARTICLE_VS, PARTICLE_FS).map_err(anyhow::Error::msg)?;
-        const QUAD: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
-        // SAFETY: a context is current; the buffers outlive the VAO setup.
-        unsafe {
+fn compile(
+    ctx: &mut LoadCtx,
+    def: &ParticleDef,
+    engine: &HashMap<String, i32>,
+) -> anyhow::Result<CompiledPass> {
+    let material =
+        MaterialData::parse(&ctx.vfs.read(&def.material)?).with_context(|| def.material.clone())?;
+    let first = material
+        .passes
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("{} has no passes", def.material))?;
+    let over = PassOverrides {
+        combos: vec![engine],
+        ..Default::default()
+    };
+    CompiledPass::compile(ctx, first, &over).with_context(|| def.material.clone())
+}
+
+impl Particles {
+    /// Loads the system's material and compiles `genericparticle` with the
+    /// combos the engine sets.
+    pub fn load_def(
+        ctx: &mut LoadCtx,
+        def: &ParticleDef,
+        over: &ResolvedInstanceOverride,
+        seed: u64,
+        max_particles: Option<u32>,
+    ) -> anyhow::Result<Particles> {
+        let trail = def.renderers.iter().find_map(|r| match r {
+            ParticleRenderer::SpriteTrail {
+                length,
+                minlength,
+                maxlength,
+            } => Some([*length, *maxlength, *minlength, 0.0]),
+            _ => None,
+        });
+        let mut engine: HashMap<String, i32> = [
+            ("GS_ENABLED".to_string(), 0),
+            ("THICKFORMAT".to_string(), 1),
+        ]
+        .into();
+        if trail.is_some() {
+            engine.insert("TRAILRENDERER".into(), 1);
+        }
+        let mut pass = compile(ctx, def, &engine)?;
+        let sheet = pass
+            .textures
+            .iter()
+            .find_map(|(slot, src)| match (slot, src) {
+                (0, TextureSource::File(t)) if !t.frames.is_empty() => Some(t.clone()),
+                _ => None,
+            });
+        let mut render_var1 = [1.0, 1.0, 1.0, 1.0];
+        if let Some(t) = sheet {
+            pass.destroy(ctx.gl);
+            engine.insert("SPRITESHEET".into(), 1);
+            pass = compile(ctx, def, &engine)?;
+            let f = &t.frames[0];
+            let (iw, ih) = (t.image_size.0.max(1) as f32, t.image_size.1.max(1) as f32);
+            render_var1 = [
+                f.width / iw * t.uv_scale.0,
+                f.height / ih * t.uv_scale.1,
+                t.frames.len() as f32,
+                f.height / f.width.max(1e-3),
+            ];
+        }
+        let refract = def_material_refracts(&pass);
+        let budget = max_particles.map_or(usize::MAX, |m| m as usize);
+        let sys = ParticleSystem::with_seed(def.clone(), *over, budget, seed);
+        let gl = ctx.gl;
+        // SAFETY: a context is current; the buffers are bound to this VAO
+        // and described with the vertex layout's offsets.
+        let (vao, vbo, ibo) = unsafe {
             let vao = gl.create_vertex_array().map_err(anyhow::Error::msg)?;
-            let quad_vbo = gl.create_buffer().map_err(anyhow::Error::msg)?;
-            let inst_vbo = gl.create_buffer().map_err(anyhow::Error::msg)?;
+            let vbo = gl.create_buffer().map_err(anyhow::Error::msg)?;
+            let ibo = gl.create_buffer().map_err(anyhow::Error::msg)?;
             gl.bind_vertex_array(Some(vao));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(quad_vbo));
-            gl.buffer_data_u8_slice(
-                glow::ARRAY_BUFFER,
-                bytemuck::cast_slice(&QUAD),
-                glow::STATIC_DRAW,
-            );
-            gl.enable_vertex_attrib_array(0);
-            gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 8, 0);
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(inst_vbo));
-            let stride = (INSTANCE_FLOATS * 4) as i32;
-            for (loc, size, offset) in [(1u32, 2, 0), (2, 4, 8), (3, 4, 24), (4, 4, 40)] {
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+            gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ibo));
+            let stride = std::mem::size_of::<ParticleVertex>() as i32;
+            for (loc, size, offset) in [
+                (ATTR_POSITION, 3, 0),
+                (ATTR_TEXCOORD, 4, 12),
+                (ATTR_COLOR, 4, 28),
+                (ATTR_TEXCOORD_C1, 4, 44),
+                (ATTR_TEXCOORD_C2, 2, 60),
+            ] {
                 gl.enable_vertex_attrib_array(loc);
                 gl.vertex_attrib_pointer_f32(loc, size, glow::FLOAT, false, stride, offset);
-                gl.vertex_attrib_divisor(loc, 1);
             }
             gl.bind_vertex_array(None);
-            Ok(ParticleDraw {
-                program,
-                vao,
-                quad_vbo,
-                inst_vbo,
-            })
-        }
+            (vao, vbo, ibo)
+        };
+        Ok(Particles {
+            sys,
+            pass,
+            vao,
+            vbo,
+            ibo,
+            verts: Vec::new(),
+            indices: Vec::new(),
+            world: Mat4::IDENTITY,
+            render_var0: trail.unwrap_or([0.0; 4]),
+            render_var1,
+            refract,
+        })
     }
 
-    /// Draws a system's packed instances into the bound framebuffer.
-    /// `scene_copy` is the scene so far, for refracting systems.
+    /// The system's placement in the scene.
+    pub fn set_world(&mut self, world: Mat4) {
+        self.world = world;
+    }
+
+    /// Advances the simulation; the pointer is in scene units.
+    pub fn update(&mut self, dt: f32, pointer_world: [f32; 2]) {
+        let local = self.world.inverse().transform_point3(Vec3::new(
+            pointer_world[0],
+            pointer_world[1],
+            0.0,
+        ));
+        self.sys.update(dt, Vec2::new(local.x, local.y), 0.0);
+    }
+
+    /// Whether the material reads the scene drawn so far.
+    pub fn refract(&self) -> bool {
+        self.refract
+    }
+
+    /// Draws the live particles into the bound framebuffer. `base` holds the
+    /// frame's engine values; `frame_copy` is the scene so far for refraction.
     pub fn draw(
         &mut self,
         gl: &glow::Context,
-        sys: &ParticleSystem,
-        view_proj: &Mat4,
-        scene_copy: Option<glow::Texture>,
+        base: &DrawUniforms,
+        scene_centre: Vec2,
+        frame_copy: Option<glow::Texture>,
+        frame_size: (u32, u32),
+        props: &UserProperties,
     ) {
-        if sys.scratch.is_empty() {
+        build(&self.sys, &mut self.verts, &mut self.indices);
+        if self.indices.is_empty() {
             return;
         }
-        let e = &sys.emitter;
-        e.blend.apply(gl);
-        let p = &mut self.program;
-        p.bind(gl);
-        p.set_mat4(gl, "u_view_proj", &view_proj.to_cols_array());
-        p.set_i32(gl, "u_shape", e.kind.shape_id());
-        p.set_i32(gl, "u_is_r8", i32::from(e.tex_is_r8));
-        p.set_i32(
-            gl,
-            "u_premul",
-            i32::from(matches!(e.blend, Blend::Screen | Blend::Multiply)),
-        );
-        p.set_f32(gl, "u_refract_amount", e.refract_amount);
-        p.set_f32(gl, "u_overbright", e.overbright);
-        // SAFETY: a context is current; textures and buffers are alive.
+        let mut u = *base;
+        u.mvp = base.view_proj * self.world;
+        u.model = self.world;
+        // SAFETY: a context is current; the VAO's buffers are alive and the
+        // uploaded slices match the layout described at load.
         unsafe {
-            if let Some(tex) = e.texture {
-                p.set_i32(gl, "u_has_tex", 1);
-                p.set_i32(gl, "u_tex", 0);
-                gl.active_texture(glow::TEXTURE0);
-                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-            } else {
-                p.set_i32(gl, "u_has_tex", 0);
-            }
-            match scene_copy {
-                Some(sc) if e.refract => {
-                    p.set_i32(gl, "u_refract", 1);
-                    p.set_i32(gl, "u_scene", 1);
-                    gl.active_texture(glow::TEXTURE1);
-                    gl.bind_texture(glow::TEXTURE_2D, Some(sc));
-                    if let Some(n) = e.normal_tex {
-                        p.set_i32(gl, "u_has_normal", 1);
-                        p.set_i32(gl, "u_normal", 2);
-                        gl.active_texture(glow::TEXTURE2);
-                        gl.bind_texture(glow::TEXTURE_2D, Some(n));
-                    } else {
-                        p.set_i32(gl, "u_has_normal", 0);
-                    }
-                    gl.active_texture(glow::TEXTURE0);
-                }
-                _ => {
-                    p.set_i32(gl, "u_refract", 0);
-                    p.set_i32(gl, "u_has_normal", 0);
-                }
-            }
             gl.bind_vertex_array(Some(self.vao));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.inst_vbo));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
             gl.buffer_data_u8_slice(
                 glow::ARRAY_BUFFER,
-                bytemuck::cast_slice(&sys.scratch),
+                bytemuck::cast_slice(&self.verts),
                 glow::STREAM_DRAW,
             );
-            gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, sys.instances() as i32);
+            gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(self.ibo));
+            gl.buffer_data_u8_slice(
+                glow::ELEMENT_ARRAY_BUFFER,
+                bytemuck::cast_slice(&self.indices),
+                glow::STREAM_DRAW,
+            );
+            for (slot, src) in &self.pass.textures {
+                let (tex, size) = match src {
+                    TextureSource::File(t) => (Some(t.tex), t.texture_size),
+                    TextureSource::Target(n) if n.contains("FrameBuffer") => {
+                        (frame_copy, frame_size)
+                    }
+                    TextureSource::Target(_) => (None, (0, 0)),
+                };
+                if (*slot as usize) < 8 {
+                    gl.active_texture(glow::TEXTURE0 + slot);
+                    gl.bind_texture(glow::TEXTURE_2D, tex);
+                    u.texture_sizes[*slot as usize] = size;
+                }
+            }
+            gl.active_texture(glow::TEXTURE0);
+        }
+        self.pass.set_uniforms(gl, &u, props);
+        let p = &mut self.pass.program;
+        p.set_vec3(gl, "g_OrientationRight", [1.0, 0.0, 0.0]);
+        p.set_vec3(gl, "g_OrientationUp", [0.0, 1.0, 0.0]);
+        p.set_vec3(gl, "g_OrientationForward", [0.0, 0.0, 1.0]);
+        p.set_vec3(gl, "g_ViewRight", [1.0, 0.0, 0.0]);
+        p.set_vec3(gl, "g_ViewUp", [0.0, 1.0, 0.0]);
+        p.set_vec3(gl, "g_EyePosition", [scene_centre.x, scene_centre.y, EYE_Z]);
+        p.set_vec4(gl, "g_RenderVar0", self.render_var0);
+        p.set_vec4(gl, "g_RenderVar1", self.render_var1);
+        p.set_mat4(
+            gl,
+            "g_ModelMatrixInverse",
+            &self.world.inverse().to_cols_array(),
+        );
+        self.pass.blend.apply(gl);
+        // SAFETY: a context is current; the element buffer holds
+        // `indices.len()` u32 indices.
+        unsafe {
+            gl.disable(glow::DEPTH_TEST);
+            gl.disable(glow::CULL_FACE);
+            gl.draw_elements(
+                glow::TRIANGLES,
+                self.indices.len() as i32,
+                glow::UNSIGNED_INT,
+                0,
+            );
             gl.bind_vertex_array(None);
         }
     }
 
     pub fn destroy(self, gl: &glow::Context) {
-        self.program.destroy(gl);
-        // SAFETY: a context is current; the objects are not used afterwards.
+        // SAFETY: a context is current and these objects belong to it.
         unsafe {
             gl.delete_vertex_array(self.vao);
-            gl.delete_buffer(self.quad_vbo);
-            gl.delete_buffer(self.inst_vbo);
+            gl.delete_buffer(self.vbo);
+            gl.delete_buffer(self.ibo);
         }
+        self.pass.destroy(gl);
     }
+}
+
+/// Refraction is on when the compiled pass samples the scene drawn so far.
+fn def_material_refracts(pass: &CompiledPass) -> bool {
+    pass.textures
+        .iter()
+        .any(|(_, s)| matches!(s, TextureSource::Target(n) if n.contains("FrameBuffer")))
 }

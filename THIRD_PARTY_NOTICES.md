@@ -60,7 +60,6 @@ Files taken:
 - src/render/scene.rs (local transform order, parent chains, default origin, alignment) -> crates/wallpapr-render/src/transform.rs
 - src/render/we_effect.rs (engine uniform names and values, constant lookup rules, built-in util textures) -> crates/wallpapr-render/src/material.rs and textures.rs
 - src/render/we_effect.rs (EffectInstance and EffectPass: pass chaining, named buffers, binds, layer composite reads) and src/render/scene.rs (layer effect canvas sizing and layer projection inverse) -> crates/wallpapr-render/src/effect.rs and scene.rs
-- src/render/we_particle.rs (particle spec parser, simulator, packer and its 7 tests) -> crates/wallpapr-render/src/particles/sim.rs
 - src/render/scene.rs (JSON value helpers, Affine, particle shader and buffers) -> crates/wallpapr-render/src/particles/json.rs and draw.rs
 
 ```

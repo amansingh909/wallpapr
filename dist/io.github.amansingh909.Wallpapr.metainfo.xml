@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Aman Singh -->
+<component type="desktop-application">
+  <id>io.github.amansingh909.Wallpapr</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Wallpapr</name>
+  <summary>Live wallpapers for the COSMIC desktop</summary>
+  <developer id="io.github.amansingh909">
+    <name>Aman Singh</name>
+  </developer>
+
+  <description>
+    <p>
+      Wallpapr plays animated scene wallpapers behind your windows on the COSMIC desktop.
+      It reads the Wallpaper Engine scene files you already have, so wallpapers you own
+      on Steam keep working on Linux.
+    </p>
+    <p>It is built to stay light and out of the way:</p>
+    <ul>
+      <li>Pauses a screen when windows cover it, when you work on another screen, or on battery, as you choose</li>
+      <li>Draws each screen at its own size on the built-in graphics and never wakes a separate graphics card</li>
+      <li>A small window to browse your wallpapers and change settings, and an icon in the top panel</li>
+    </ul>
+    <p>
+      Wallpapr is not affiliated with Wallpaper Engine. It needs the assets folder from
+      your own copy of Wallpaper Engine.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.amansingh909.Wallpapr.desktop</launchable>
+  <provides>
+    <binary>wallpapr-app</binary>
+    <binary>wallpaprd</binary>
+    <binary>wallpapr</binary>
+  </provides>
+
+  <url type="homepage">https://github.com/amansingh909/wallpapr</url>
+  <url type="bugtracker">https://github.com/amansingh909/wallpapr/issues</url>
+  <url type="vcs-browser">https://github.com/amansingh909/wallpapr</url>
+  <url type="contribute">https://github.com/amansingh909/wallpapr/blob/main/CONTRIBUTING.md</url>
+  <url type="donation">https://github.com/sponsors/amansingh909</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Browse your wallpapers and choose a screen</caption>
+      <image>https://raw.githubusercontent.com/amansingh909/wallpapr/main/docs/screenshots/wallpapers.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Choose when wallpapers pause or stop</caption>
+      <image>https://raw.githubusercontent.com/amansingh909/wallpapr/main/docs/screenshots/settings.png</image>
+    </screenshot>
+  </screenshots>
+
+  <categories>
+    <category>Settings</category>
+    <category>DesktopSettings</category>
+  </categories>
+  <keywords>
+    <keyword>wallpaper</keyword>
+    <keyword>live wallpaper</keyword>
+    <keyword>animated background</keyword>
+    <keyword>COSMIC</keyword>
+  </keywords>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#FFB46C</color>
+    <color type="primary" scheme_preference="dark">#2C2468</color>
+  </branding>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-16">
+      <description>
+        <p>First release. Plays Wallpaper Engine scene wallpapers on COSMIC, with a window to browse and set them, pause rules for covered screens, the screen you are not using and battery, and an icon in the top panel.</p>
+      </description>
+    </release>
+  </releases>
+</component>

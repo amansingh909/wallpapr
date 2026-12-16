@@ -1,10 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Wallpapr
-Comment=Live wallpapers for COSMIC
+GenericName=Live Wallpapers
+Comment=Play live wallpapers behind your windows
 Exec=wallpapr-app
-Icon=preferences-desktop-wallpaper
+Icon=io.github.amansingh909.Wallpapr
 Terminal=false
 Categories=Settings;DesktopSettings;GTK;
-Keywords=wallpaper;background;live;scene;
+Keywords=wallpaper;background;live;animated;scene;desktop;
 StartupNotify=true

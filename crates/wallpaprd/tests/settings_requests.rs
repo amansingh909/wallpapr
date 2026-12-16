@@ -278,3 +278,15 @@ fn failed_login_setup_leaves_no_unit() {
     assert!(unit.exists());
     wallpaprd::rules::set_start_at_login_with(false, exe, dir.path(), &accept).unwrap();
 }
+
+#[test]
+fn dist_units_match_unit_text() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let template = std::fs::read_to_string(root.join("dist/wallpaprd.service.in")).unwrap();
+    assert_eq!(
+        template.replace("@BINDIR@", "/opt/x/bin"),
+        unit_text(Path::new("/opt/x/bin/wallpaprd"))
+    );
+    let deb = std::fs::read_to_string(root.join("dist/deb/wallpaprd.service")).unwrap();
+    assert_eq!(deb, unit_text(Path::new("/usr/bin/wallpaprd")));
+}

@@ -24,11 +24,11 @@ pub fn wallpaprd_beside(app: &Path) -> PathBuf {
     app.with_file_name("wallpaprd")
 }
 
-/// The ways to start wallpaprd, in order: systemd when the login service
-/// file `unit` exists, then the `wallpaprd` beside the app.
-pub fn start_plans(unit: &Path, app: &Path) -> Vec<Start> {
+/// The ways to start wallpaprd, in order: systemd when any of the service
+/// files in `units` exists, then the `wallpaprd` beside the app.
+pub fn start_plans(units: &[PathBuf], app: &Path) -> Vec<Start> {
     let beside = Start::Spawn(wallpaprd_beside(app));
-    if unit.is_file() {
+    if units.iter().any(|u| u.is_file()) {
         vec![Start::Systemd, beside]
     } else {
         vec![beside]
@@ -65,16 +65,43 @@ fn start(plan: &Start) -> Result<(), String> {
     }
 }
 
-fn unit_path() -> PathBuf {
-    let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-    std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| home.join(".config"), PathBuf::from)
-        .join("systemd/user/wallpaprd.service")
+/// Where systemd looks for a user service: the user's own folders first,
+/// then the ones packages install into.
+pub fn unit_paths(
+    home: &Path,
+    config_home: Option<&Path>,
+    data_home: Option<&Path>,
+) -> Vec<PathBuf> {
+    let config = config_home.map_or_else(|| home.join(".config"), Path::to_path_buf);
+    let data = data_home.map_or_else(|| home.join(".local/share"), Path::to_path_buf);
+    [
+        config.join("systemd/user"),
+        data.join("systemd/user"),
+        PathBuf::from("/etc/systemd/user"),
+        PathBuf::from("/usr/local/lib/systemd/user"),
+        PathBuf::from("/usr/lib/systemd/user"),
+    ]
+    .into_iter()
+    .map(|d| d.join("wallpaprd.service"))
+    .collect()
+}
+
+fn installed_units() -> Vec<PathBuf> {
+    let var = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let home = var("HOME").unwrap_or_else(|| PathBuf::from("/"));
+    unit_paths(
+        &home,
+        var("XDG_CONFIG_HOME").as_deref(),
+        var("XDG_DATA_HOME").as_deref(),
+    )
 }
 
 /// Starts wallpaprd when it is not running and waits up to 5 s for it to
-/// answer, trying systemd first when the login service exists and then the
+/// answer, trying systemd first when a service file is installed and then the
 /// binary beside the app. Blocks: call it off the GTK thread.
 pub fn ensure_running() -> Result<(), String> {
     match call(Request::Status) {
@@ -84,7 +111,7 @@ pub fn ensure_running() -> Result<(), String> {
     }
     let app = std::env::current_exe().map_err(|e| format!("finding the app: {e}"))?;
     let mut problems = Vec::new();
-    for plan in start_plans(&unit_path(), &app) {
+    for plan in start_plans(&installed_units(), &app) {
         if let Err(e) = start(&plan) {
             problems.push(e);
             continue;
@@ -137,12 +164,35 @@ mod tests {
     fn start_service_command() {
         let dir = tempfile::tempdir().unwrap();
         let unit = dir.path().join("systemd/user/wallpaprd.service");
+        let units = vec![dir.path().join("missing.service"), unit.clone()];
         let app = Path::new("/usr/local/bin/wallpapr-app");
         let beside = Start::Spawn(Path::new("/usr/local/bin/wallpaprd").to_path_buf());
-        assert_eq!(start_plans(&unit, app), vec![beside.clone()]);
+        assert_eq!(start_plans(&units, app), vec![beside.clone()]);
         std::fs::create_dir_all(unit.parent().unwrap()).unwrap();
         std::fs::write(&unit, "[Unit]\n").unwrap();
         // systemd first; if it cannot start the service, the binary itself.
-        assert_eq!(start_plans(&unit, app), vec![Start::Systemd, beside]);
+        assert_eq!(start_plans(&units, app), vec![Start::Systemd, beside]);
+    }
+
+    #[test]
+    fn unit_paths_cover_user_and_system_dirs() {
+        let p = |s: &str| Path::new(s).join("wallpaprd.service");
+        assert_eq!(
+            unit_paths(Path::new("/home/u"), None, None),
+            vec![
+                p("/home/u/.config/systemd/user"),
+                p("/home/u/.local/share/systemd/user"),
+                p("/etc/systemd/user"),
+                p("/usr/local/lib/systemd/user"),
+                p("/usr/lib/systemd/user"),
+            ]
+        );
+        let custom = unit_paths(
+            Path::new("/home/u"),
+            Some(Path::new("/c")),
+            Some(Path::new("/d")),
+        );
+        assert_eq!(custom[0], p("/c/systemd/user"));
+        assert_eq!(custom[1], p("/d/systemd/user"));
     }
 }

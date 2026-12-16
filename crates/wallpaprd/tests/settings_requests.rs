@@ -141,6 +141,18 @@ fn list_has_previews_and_screens() {
     ];
     wallpaprd::rules::mark_screens(&mut entries, &showing);
     assert_eq!(entries[0].screens, vec!["HDMI-A-2".to_string()]);
+    assert_eq!(entries[0].particle_speed, None);
+    let mut options = std::collections::BTreeMap::new();
+    options.insert(
+        d.clone(),
+        WallpaperOptions {
+            particle_speed: Some(0.2),
+            particle_size: None,
+        },
+    );
+    wallpaprd::rules::mark_options(&mut entries, &options);
+    assert_eq!(entries[0].particle_speed, Some(0.2));
+    assert_eq!(entries[0].particle_size, None);
 }
 
 #[test]

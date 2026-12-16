@@ -14,7 +14,7 @@ use crate::library::{library_folders, resolve, scan};
 use crate::policy::{Coverage, Decision, Profile, ScreenFacts, decide, profile};
 use crate::power::{PowerState, read_power};
 use crate::rules::{
-    clean_options, load_options_for, mark_screens, running_views, set_start_at_login,
+    clean_options, load_options_for, mark_options, mark_screens, running_views, set_start_at_login,
     settle_stopped, store_settings,
 };
 
@@ -525,6 +525,7 @@ impl Service {
                     })
                     .collect();
                 mark_screens(&mut entries, &showing);
+                mark_options(&mut entries, &self.state.options);
                 Reply::with(format!("{} wallpapers", entries.len()), &entries)
             }
             Request::Settings => Reply::with("settings", &self.config),

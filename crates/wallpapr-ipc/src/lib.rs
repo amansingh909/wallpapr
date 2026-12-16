@@ -140,6 +140,11 @@ pub struct LibraryEntry {
     /// Screens showing it now.
     #[serde(default)]
     pub screens: Vec<String>,
+    /// Its own particle speed and size; `None` uses the settings' defaults.
+    #[serde(default)]
+    pub particle_speed: Option<f32>,
+    #[serde(default)]
+    pub particle_size: Option<f32>,
 }
 
 /// What happens to a screen when a rule applies.

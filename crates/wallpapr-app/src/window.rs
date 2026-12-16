@@ -1,10 +1,13 @@
 //! The main window: a header bar, a sidebar of pages, and a line for
 //! problems talking to wallpaprd.
 
+use std::rc::Rc;
+
 use gtk::glib;
 use gtk::prelude::*;
 
 use crate::service;
+use crate::wallpapers::{Notify, WallpapersPage};
 
 /// Shows the window, or brings the open one forward.
 pub fn present(app: &gtk::Application) {
@@ -42,17 +45,24 @@ pub fn present(app: &gtk::Application) {
         .css_classes(["problem"])
         .build();
     let problem_bar = gtk::Revealer::builder().child(&problem).build();
+    let notify: Notify = Rc::new(glib::clone!(
+        #[weak]
+        problem,
+        #[weak]
+        problem_bar,
+        move |m: Option<String>| {
+            problem.set_text(m.as_deref().unwrap_or(""));
+            problem_bar.set_reveal_child(m.is_some());
+        }
+    ));
+    let wallpapers = Rc::new(WallpapersPage::new(&search, notify.clone()));
 
     let stack = gtk::Stack::builder()
         .transition_type(gtk::StackTransitionType::Crossfade)
         .hexpand(true)
         .vexpand(true)
         .build();
-    stack.add_titled(
-        &placeholder("Your wallpapers appear here."),
-        Some("wallpapers"),
-        "Wallpapers",
-    );
+    stack.add_titled(&wallpapers.widget, Some("wallpapers"), "Wallpapers");
     stack.add_titled(
         &placeholder("Settings appear here."),
         Some("settings"),
@@ -81,21 +91,27 @@ pub fn present(app: &gtk::Application) {
     ));
     window.add_action(&about);
     let refresh = gtk::gio::SimpleAction::new("refresh", None);
+    refresh.connect_activate(glib::clone!(
+        #[strong]
+        wallpapers,
+        move |_, _| wallpapers.refresh()
+    ));
     window.add_action(&refresh);
+    app.set_accels_for_action("win.refresh", &["F5", "<Ctrl>r"]);
 
     window.present();
 
     // Make sure wallpaprd runs; say so when it cannot be started.
     glib::spawn_future_local(async move {
         let started = gtk::gio::spawn_blocking(service::ensure_running).await;
-        let message = match started {
-            Ok(Ok(())) => None,
-            Ok(Err(e)) => Some(format!("Wallpapr's background service is not running: {e}")),
-            Err(_) => Some("Wallpapr's background service could not be checked.".to_string()),
-        };
-        if let Some(m) = message {
-            problem.set_text(&m);
-            problem_bar.set_reveal_child(true);
+        match started {
+            Ok(Ok(())) => wallpapers.refresh(),
+            Ok(Err(e)) => notify(Some(format!(
+                "Wallpapr's background service is not running: {e}"
+            ))),
+            Err(_) => notify(Some(
+                "Wallpapr's background service could not be checked.".to_string(),
+            )),
         }
     });
 }

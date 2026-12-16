@@ -1,0 +1,585 @@
+//! The Wallpapers page: a grid of the library and a details panel.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+
+use gtk::prelude::*;
+use gtk::{gdk, glib};
+use wallpapr_ipc::{LibraryEntry, Request, Settings, Status};
+
+use crate::service::ask;
+use crate::thumbs;
+
+/// Shows a problem in the window (`None` clears it).
+pub type Notify = Rc<dyn Fn(Option<String>)>;
+
+/// The details panel's preview size in pixels.
+const PREVIEW: u32 = 512;
+
+struct Inner {
+    entries: RefCell<Vec<LibraryEntry>>,
+    screens: RefCell<Vec<String>>,
+    /// The settings' particle speed and size.
+    defaults: Cell<(f32, f32)>,
+    thumbs: RefCell<HashMap<PathBuf, gdk::Texture>>,
+    selected: RefCell<Option<PathBuf>>,
+    /// The details panel's own particle speed and size (`None`: defaults).
+    own: Cell<(Option<f32>, Option<f32>)>,
+    /// Set while the code moves the scales, so moves are not taken as the
+    /// user's.
+    moving: Cell<bool>,
+    notify: Notify,
+    grid: gtk::FlowBox,
+    search: gtk::SearchEntry,
+    empty: gtk::Label,
+    details: gtk::Box,
+    nothing: gtk::Label,
+    preview: gtk::Picture,
+    title: gtk::Label,
+    kind: gtk::Label,
+    playing: gtk::Label,
+    reason: gtk::Label,
+    targets: gtk::Box,
+    speed: gtk::Scale,
+    size: gtk::Scale,
+    apply: gtk::Button,
+}
+
+/// The Wallpapers page.
+pub struct WallpapersPage {
+    pub widget: gtk::Widget,
+    inner: Rc<Inner>,
+}
+
+fn texture(w: u32, h: u32, px: Vec<u8>) -> gdk::Texture {
+    gdk::MemoryTexture::new(
+        w as i32,
+        h as i32,
+        gdk::MemoryFormat::R8g8b8a8,
+        &glib::Bytes::from_owned(px),
+        (w * 4) as usize,
+    )
+    .upcast()
+}
+
+fn label(text: &str, classes: &[&str]) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .wrap(true)
+        .css_classes(classes.to_vec())
+        .build()
+}
+
+fn scale(lo: f64, hi: f64) -> gtk::Scale {
+    let s = gtk::Scale::with_range(gtk::Orientation::Horizontal, lo, hi, 0.05);
+    s.set_digits(2);
+    s.set_draw_value(true);
+    s.set_value_pos(gtk::PositionType::Right);
+    s.add_mark(1.0, gtk::PositionType::Bottom, Some("normal"));
+    s.set_hexpand(true);
+    s
+}
+
+fn kind_text(kind: &str) -> String {
+    let mut c = kind.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+impl WallpapersPage {
+    pub fn new(search: &gtk::SearchEntry, notify: Notify) -> WallpapersPage {
+        let grid = gtk::FlowBox::builder()
+            .selection_mode(gtk::SelectionMode::Single)
+            .activate_on_single_click(true)
+            .homogeneous(true)
+            .min_children_per_line(2)
+            .max_children_per_line(12)
+            .row_spacing(12)
+            .column_spacing(12)
+            .margin_top(16)
+            .margin_bottom(16)
+            .margin_start(16)
+            .margin_end(16)
+            .valign(gtk::Align::Start)
+            .build();
+        let empty = gtk::Label::builder()
+            .label(
+                "No wallpapers found. Wallpapr looks in ~/.local/share/wallpapr/library \
+                 and in the folders you add in Settings.",
+            )
+            .wrap(true)
+            .max_width_chars(50)
+            .css_classes(["dim-label"])
+            .vexpand(true)
+            .visible(false)
+            .build();
+        let grid_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        grid_box.append(&grid);
+        grid_box.append(&empty);
+        let scroller = gtk::ScrolledWindow::builder()
+            .child(&grid_box)
+            .hexpand(true)
+            .vexpand(true)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .build();
+
+        let preview = gtk::Picture::builder()
+            .content_fit(gtk::ContentFit::Cover)
+            .width_request(288)
+            .height_request(288)
+            .css_classes(["preview"])
+            .build();
+        let title = label("", &["title-2"]);
+        let kind = label("", &["dim-label"]);
+        let playing = label("", &[]);
+        let reason = label("", &["warning"]);
+        let targets = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .css_classes(["linked"])
+            .build();
+        let speed = scale(0.05, 4.0);
+        let size = scale(0.1, 4.0);
+        let reset = gtk::Button::with_label("Reset");
+        reset.set_tooltip_text(Some(
+            "Use the default particle speed and size from Settings",
+        ));
+        let apply = gtk::Button::builder()
+            .label("Apply")
+            .css_classes(["suggested-action"])
+            .build();
+        let details = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(10)
+            .margin_top(16)
+            .margin_bottom(16)
+            .margin_start(16)
+            .margin_end(16)
+            .visible(false)
+            .build();
+        details.append(&preview);
+        details.append(&title);
+        details.append(&kind);
+        details.append(&playing);
+        details.append(&reason);
+        details.append(&label("Show on", &["heading"]));
+        details.append(&targets);
+        details.append(&label("Particle speed", &["heading"]));
+        details.append(&speed);
+        details.append(&label("Particle size", &["heading"]));
+        details.append(&size);
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        buttons.set_halign(gtk::Align::End);
+        buttons.append(&reset);
+        buttons.append(&apply);
+        details.append(&buttons);
+        let nothing = gtk::Label::builder()
+            .label("Pick a wallpaper to see it here.")
+            .css_classes(["dim-label"])
+            .wrap(true)
+            .vexpand(true)
+            .build();
+        let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        side.set_width_request(330);
+        side.append(&details);
+        side.append(&nothing);
+        let side_scroller = gtk::ScrolledWindow::builder()
+            .child(&side)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .build();
+
+        let page = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        page.append(&scroller);
+        page.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        page.append(&side_scroller);
+
+        let inner = Rc::new(Inner {
+            entries: RefCell::new(Vec::new()),
+            screens: RefCell::new(Vec::new()),
+            defaults: Cell::new((1.0, 1.0)),
+            thumbs: RefCell::new(HashMap::new()),
+            selected: RefCell::new(None),
+            own: Cell::new((None, None)),
+            moving: Cell::new(false),
+            notify,
+            grid,
+            search: search.clone(),
+            empty,
+            details,
+            nothing,
+            preview,
+            title,
+            kind,
+            playing,
+            reason,
+            targets,
+            speed,
+            size,
+            apply,
+        });
+        let weak = Rc::downgrade(&inner);
+        inner.grid.set_filter_func(glib::clone!(
+            #[strong]
+            weak,
+            move |child| {
+                let Some(inner) = weak.upgrade() else {
+                    return true;
+                };
+                let query = inner.search.text();
+                inner
+                    .entries
+                    .borrow()
+                    .get(child.index() as usize)
+                    .is_none_or(|e| matches(e, &query))
+            }
+        ));
+        search.connect_search_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(inner) = weak.upgrade() {
+                    inner.grid.invalidate_filter();
+                }
+            }
+        ));
+        inner.grid.connect_selected_children_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |grid| {
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                let picked = grid.selected_children().first().map(|c| c.index());
+                let entry = picked.and_then(|i| inner.entries.borrow().get(i as usize).cloned());
+                if let Some(e) = entry {
+                    show_details(&inner, &e);
+                }
+            }
+        ));
+        inner.speed.connect_value_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |s| {
+                if let Some(inner) = weak.upgrade()
+                    && !inner.moving.get()
+                {
+                    let (_, size) = inner.own.get();
+                    inner.own.set((Some(s.value() as f32), size));
+                }
+            }
+        ));
+        inner.size.connect_value_changed(glib::clone!(
+            #[strong]
+            weak,
+            move |s| {
+                if let Some(inner) = weak.upgrade()
+                    && !inner.moving.get()
+                {
+                    let (speed, _) = inner.own.get();
+                    inner.own.set((speed, Some(s.value() as f32)));
+                }
+            }
+        ));
+        reset.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| {
+                if let Some(inner) = weak.upgrade() {
+                    inner.own.set((None, None));
+                    set_scales(&inner);
+                }
+            }
+        ));
+        inner.apply.connect_clicked(glib::clone!(
+            #[strong]
+            weak,
+            move |_| apply_clicked(weak.clone())
+        ));
+        WallpapersPage {
+            widget: page.upcast(),
+            inner,
+        }
+    }
+
+    /// Reloads the library, the screens and the default options.
+    pub fn refresh(&self) {
+        refresh(Rc::downgrade(&self.inner));
+    }
+}
+
+fn refresh(weak: Weak<Inner>) {
+    glib::spawn_future_local(async move {
+        let list = ask(Request::List).await;
+        let status = ask(Request::Status).await;
+        let settings = ask(Request::Settings).await;
+        let Some(inner) = weak.upgrade() else {
+            return;
+        };
+        let entries: Vec<LibraryEntry> = match list {
+            Ok(r) => serde_json::from_value(r.data).unwrap_or_default(),
+            Err(e) => {
+                (inner.notify)(Some(format!("Could not list wallpapers: {e}")));
+                return;
+            }
+        };
+        if let Ok(r) = status
+            && let Ok(s) = serde_json::from_value::<Status>(r.data)
+        {
+            *inner.screens.borrow_mut() = s.screens.into_iter().map(|s| s.name).collect();
+        }
+        if let Ok(r) = settings
+            && let Ok(s) = serde_json::from_value::<Settings>(r.data)
+        {
+            inner.defaults.set((s.particle_speed, s.particle_size));
+        }
+        (inner.notify)(None);
+        fill(&inner, entries);
+    });
+}
+
+/// Rebuilds the grid; keeps the selection when the wallpaper is still there.
+fn fill(inner: &Rc<Inner>, entries: Vec<LibraryEntry>) {
+    let keep = inner.selected.borrow().clone();
+    inner.grid.remove_all();
+    inner.empty.set_visible(entries.is_empty());
+    for e in &entries {
+        let (tile, picture) = tile(e, inner.thumbs.borrow().get(&e.path));
+        inner.grid.insert(&tile, -1);
+        if inner.thumbs.borrow().get(&e.path).is_none()
+            && let Some(p) = e.preview.clone()
+        {
+            load_thumb(Rc::downgrade(inner), e.path.clone(), p, picture);
+        }
+    }
+    *inner.entries.borrow_mut() = entries;
+    let again = keep.and_then(|k| inner.entries.borrow().iter().position(|e| e.path == k));
+    match again.and_then(|i| inner.grid.child_at_index(i as i32)) {
+        Some(child) => inner.grid.select_child(&child),
+        None => {
+            *inner.selected.borrow_mut() = None;
+            inner.details.set_visible(false);
+            inner.nothing.set_visible(true);
+        }
+    }
+}
+
+/// A tile's thumbnail size on screen, in pixels.
+const TILE: i32 = 148;
+
+fn tile(e: &LibraryEntry, thumb: Option<&gdk::Texture>) -> (gtk::Widget, gtk::Image) {
+    // An image keeps the size it is given; a picture would ask for the
+    // thumbnail's full size and leave room for fewer columns.
+    let picture = gtk::Image::builder()
+        .pixel_size(TILE)
+        .icon_name("image-x-generic-symbolic")
+        .css_classes(["thumb"])
+        .build();
+    if let Some(t) = thumb {
+        picture.set_paintable(Some(t));
+    }
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    b.add_css_class("tile");
+    b.append(&picture);
+    let title = gtk::Label::builder()
+        .label(&e.title)
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(16)
+        .build();
+    b.append(&title);
+    let mut sub = kind_text(&e.kind);
+    if !e.screens.is_empty() {
+        sub.push_str(" · showing");
+    }
+    b.append(&label(&sub, &["dim-label", "caption"]));
+    if !e.playable {
+        b.add_css_class("unplayable");
+        b.set_tooltip_text(e.reason.as_deref());
+    } else {
+        b.set_tooltip_text(Some(&e.title));
+    }
+    (b.upcast(), picture)
+}
+
+fn load_thumb(weak: Weak<Inner>, wallpaper: PathBuf, preview: PathBuf, picture: gtk::Image) {
+    glib::spawn_future_local(async move {
+        let decoded = gtk::gio::spawn_blocking(move || thumbs::load(&preview)).await;
+        let Ok(Some((w, h, px))) = decoded else {
+            return;
+        };
+        let tex = texture(w, h, px);
+        picture.set_paintable(Some(&tex));
+        if let Some(inner) = weak.upgrade() {
+            if inner.selected.borrow().as_deref() == Some(wallpaper.as_path())
+                && inner.preview.paintable().is_none()
+            {
+                inner.preview.set_paintable(Some(&tex));
+            }
+            inner.thumbs.borrow_mut().insert(wallpaper, tex);
+        }
+    });
+}
+
+fn set_scales(inner: &Inner) {
+    let (speed, size) = inner.own.get();
+    let (d_speed, d_size) = inner.defaults.get();
+    inner.moving.set(true);
+    inner.speed.set_value(speed.unwrap_or(d_speed) as f64);
+    inner.size.set_value(size.unwrap_or(d_size) as f64);
+    inner.moving.set(false);
+}
+
+fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
+    *inner.selected.borrow_mut() = Some(e.path.clone());
+    inner.nothing.set_visible(false);
+    inner.details.set_visible(true);
+    inner.title.set_text(&e.title);
+    inner.kind.set_text(&kind_text(&e.kind));
+    inner.playing.set_text(&if e.screens.is_empty() {
+        "Not showing now".to_string()
+    } else {
+        format!("Showing on {}", e.screens.join(", "))
+    });
+    inner.reason.set_text(e.reason.as_deref().unwrap_or(""));
+    inner.reason.set_visible(!e.playable);
+    inner.apply.set_sensitive(e.playable);
+    inner
+        .preview
+        .set_paintable(inner.thumbs.borrow().get(&e.path));
+    if let Some(p) = e.preview.clone() {
+        load_preview(Rc::downgrade(inner), e.path.clone(), p);
+    }
+    while let Some(c) = inner.targets.first_child() {
+        inner.targets.remove(&c);
+    }
+    let all = gtk::ToggleButton::with_label("All screens");
+    all.set_active(true);
+    inner.targets.append(&all);
+    for name in inner.screens.borrow().iter() {
+        let b = gtk::ToggleButton::with_label(name);
+        b.set_group(Some(&all));
+        inner.targets.append(&b);
+    }
+    inner.own.set((e.particle_speed, e.particle_size));
+    set_scales(inner);
+}
+
+fn load_preview(weak: Weak<Inner>, wallpaper: PathBuf, preview: PathBuf) {
+    glib::spawn_future_local(async move {
+        let decoded = gtk::gio::spawn_blocking(move || thumbs::load_sized(&preview, PREVIEW)).await;
+        let Ok(Some((w, h, px))) = decoded else {
+            return;
+        };
+        if let Some(inner) = weak.upgrade()
+            && inner.selected.borrow().as_deref() == Some(wallpaper.as_path())
+        {
+            inner.preview.set_paintable(Some(&texture(w, h, px)));
+        }
+    });
+}
+
+/// The screen the "Show on" buttons pick; `None` for all screens.
+fn target(inner: &Inner) -> Option<String> {
+    let mut child = inner.targets.first_child();
+    let mut first = true;
+    while let Some(c) = child {
+        if let Some(b) = c.downcast_ref::<gtk::ToggleButton>()
+            && b.is_active()
+        {
+            return if first {
+                None
+            } else {
+                b.label().map(|l| l.to_string())
+            };
+        }
+        first = false;
+        child = c.next_sibling();
+    }
+    None
+}
+
+fn apply_clicked(weak: Weak<Inner>) {
+    let Some(inner) = weak.upgrade() else {
+        return;
+    };
+    let Some(wallpaper) = inner.selected.borrow().clone() else {
+        return;
+    };
+    let screen = target(&inner);
+    let (particle_speed, particle_size) = inner.own.get();
+    inner.apply.set_sensitive(false);
+    drop(inner);
+    glib::spawn_future_local(async move {
+        let options = ask(Request::SetOptions {
+            wallpaper: wallpaper.clone(),
+            particle_speed,
+            particle_size,
+        })
+        .await;
+        let result = match options {
+            Ok(_) => ask(Request::Set {
+                wallpaper: path_text(&wallpaper),
+                screen,
+            })
+            .await
+            .map(|_| ()),
+            Err(e) => Err(e),
+        };
+        let Some(inner) = weak.upgrade() else {
+            return;
+        };
+        inner.apply.set_sensitive(true);
+        match result {
+            Ok(()) => refresh(weak.clone()),
+            Err(e) => (inner.notify)(Some(format!("Could not apply the wallpaper: {e}"))),
+        }
+    });
+}
+
+fn path_text(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// Whether a wallpaper's title or folder name contains the search text,
+/// ignoring case. Empty text matches everything.
+pub fn matches(entry: &LibraryEntry, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    q.is_empty()
+        || entry.title.to_lowercase().contains(&q)
+        || entry.name.to_lowercase().contains(&q)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn entry(name: &str, title: &str) -> LibraryEntry {
+        LibraryEntry {
+            path: PathBuf::from(format!("/w/{name}")),
+            name: name.into(),
+            title: title.into(),
+            kind: "scene".into(),
+            playable: true,
+            reason: None,
+            preview: None,
+            screens: Vec::new(),
+            particle_speed: None,
+            particle_size: None,
+        }
+    }
+
+    #[test]
+    fn search_matches_title_and_folder() {
+        let e = entry("2055397595", "Nissan GT-R35");
+        assert!(matches(&e, ""));
+        assert!(matches(&e, "  "));
+        assert!(matches(&e, "gt-r"));
+        assert!(matches(&e, "NISSAN"));
+        assert!(matches(&e, "20553"));
+        assert!(!matches(&e, "itachi"));
+    }
+}

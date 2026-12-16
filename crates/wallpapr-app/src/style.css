@@ -7,3 +7,24 @@
     font-size: 24pt;
     font-weight: 800;
 }
+.tile {
+    padding: 6px;
+}
+.tile .thumb,
+.preview {
+    border-radius: 10px;
+    overflow: hidden;
+}
+.unplayable {
+    opacity: 0.45;
+}
+.title-2 {
+    font-size: 15pt;
+    font-weight: 700;
+}
+.caption {
+    font-size: 9pt;
+}
+.warning {
+    color: @warning_color;
+}

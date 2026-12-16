@@ -85,6 +85,17 @@ pub fn ensure_running() -> Result<(), String> {
     Err("wallpaprd did not answer within 5 seconds".into())
 }
 
+/// Sends a request without blocking the window; a refused request comes
+/// back as its message.
+pub async fn ask(req: Request) -> Result<Reply, String> {
+    match gtk::gio::spawn_blocking(move || call(req)).await {
+        Ok(Ok(r)) if r.ok => Ok(r),
+        Ok(Ok(r)) => Err(r.message),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("the request to wallpaprd failed".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

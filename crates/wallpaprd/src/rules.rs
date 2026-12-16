@@ -147,3 +147,16 @@ pub fn settle_stopped(
     }
     out
 }
+
+/// Fills each library entry's own particle speed and size from the saved
+/// per-wallpaper options.
+pub fn mark_options(
+    entries: &mut [wallpapr_ipc::LibraryEntry],
+    options: &std::collections::BTreeMap<std::path::PathBuf, WallpaperOptions>,
+) {
+    for e in entries {
+        let o = options.get(&e.path).copied().unwrap_or_default();
+        e.particle_speed = o.particle_speed;
+        e.particle_size = o.particle_size;
+    }
+}

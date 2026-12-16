@@ -44,6 +44,8 @@ fn entry(dir: &Path) -> LibraryEntry {
                 reason,
                 preview,
                 screens: Vec::new(),
+                particle_speed: None,
+                particle_size: None,
             }
         }
         Err(e) => LibraryEntry {
@@ -55,6 +57,8 @@ fn entry(dir: &Path) -> LibraryEntry {
             reason: Some(format!("cannot read project.json: {e}")),
             preview: None,
             screens: Vec::new(),
+            particle_speed: None,
+            particle_size: None,
         },
     }
 }

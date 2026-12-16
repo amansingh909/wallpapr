@@ -866,31 +866,32 @@ pub(crate) fn sanitize_preprocessor_and_varyings(src: &str) -> String {
             } else {
                 format!("{clean} {comment}")
             };
-        } else if depth == 0 && (trimmed.starts_with("in ") || trimmed.starts_with("out ")) {
-            if let Some(semi) = code.find(';') {
-                let before_semi = code[..semi].trim_end();
-                if let Some(dot) = before_semi.rfind('.') {
-                    let swz = &before_semi[dot + 1..];
-                    if !swz.is_empty()
-                        && swz.bytes().all(|c| {
-                            matches!(
-                                c,
-                                b'x' | b'y'
-                                    | b'z'
-                                    | b'w'
-                                    | b'r'
-                                    | b'g'
-                                    | b'b'
-                                    | b'a'
-                                    | b's'
-                                    | b't'
-                                    | b'p'
-                                    | b'q'
-                            )
-                        })
-                    {
-                        line = format!("{}{}{comment}", &code[..dot], &code[semi..]);
-                    }
+        } else if depth == 0
+            && (trimmed.starts_with("in ") || trimmed.starts_with("out "))
+            && let Some(semi) = code.find(';')
+        {
+            let before_semi = code[..semi].trim_end();
+            if let Some(dot) = before_semi.rfind('.') {
+                let swz = &before_semi[dot + 1..];
+                if !swz.is_empty()
+                    && swz.bytes().all(|c| {
+                        matches!(
+                            c,
+                            b'x' | b'y'
+                                | b'z'
+                                | b'w'
+                                | b'r'
+                                | b'g'
+                                | b'b'
+                                | b'a'
+                                | b's'
+                                | b't'
+                                | b'p'
+                                | b'q'
+                        )
+                    })
+                {
+                    line = format!("{}{}{comment}", &code[..dot], &code[semi..]);
                 }
             }
         }
@@ -1176,10 +1177,10 @@ pub(crate) fn coerce_assignment_line(
         };
         let body = &rest[..semi];
         // Function definition/prototype: `vec3 foo(...)`.
-        if let Some(paren) = body.find('(') {
-            if body.find('=').is_none_or(|eq| paren < eq) {
-                return raw.to_string();
-            }
+        if let Some(paren) = body.find('(')
+            && body.find('=').is_none_or(|eq| paren < eq)
+        {
+            return raw.to_string();
         }
         let mut pieces = Vec::new();
         for declarator in split_top_level(body, ',') {
@@ -1337,79 +1338,79 @@ pub(crate) fn coerce_call_args(
             while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                 j += 1;
             }
-            if bytes.get(j) == Some(&b'(') {
-                if let Some(end) = matching_paren(src, j) {
-                    let args = &src[j + 1..end];
-                    let arg_list = if args.trim().is_empty() {
-                        Vec::new()
-                    } else {
-                        split_top_level(args, ',')
-                    };
-                    if let Some(overloads) = params.get(&(word.to_string(), arg_list.len())) {
-                        // Skip the definition itself: the preceding token is a type.
-                        let mut k = start;
-                        while k > 0 && src.as_bytes()[k - 1].is_ascii_whitespace() {
-                            k -= 1;
-                        }
-                        let mut w = k;
-                        while w > 0 && is_ident_char(src.as_bytes()[w - 1]) {
-                            w -= 1;
-                        }
-                        let prev = &src[w..k];
-                        if matches!(
-                            prev,
-                            "float" | "vec2" | "vec3" | "vec4" | "void" | "int" | "uint" | "bool"
-                        ) {
-                            out.push_str(word);
+            if bytes.get(j) == Some(&b'(')
+                && let Some(end) = matching_paren(src, j)
+            {
+                let args = &src[j + 1..end];
+                let arg_list = if args.trim().is_empty() {
+                    Vec::new()
+                } else {
+                    split_top_level(args, ',')
+                };
+                if let Some(overloads) = params.get(&(word.to_string(), arg_list.len())) {
+                    // Skip the definition itself: the preceding token is a type.
+                    let mut k = start;
+                    while k > 0 && src.as_bytes()[k - 1].is_ascii_whitespace() {
+                        k -= 1;
+                    }
+                    let mut w = k;
+                    while w > 0 && is_ident_char(src.as_bytes()[w - 1]) {
+                        w -= 1;
+                    }
+                    let prev = &src[w..k];
+                    if matches!(
+                        prev,
+                        "float" | "vec2" | "vec3" | "vec4" | "void" | "int" | "uint" | "bool"
+                    ) {
+                        out.push_str(word);
+                        continue;
+                    }
+                    let mut coerced = Vec::new();
+                    for (idx, arg) in arg_list.into_iter().enumerate() {
+                        let first = overloads[0].get(idx).copied().unwrap_or(0);
+                        let agreed = overloads
+                            .iter()
+                            .all(|sig| sig.get(idx).copied().unwrap_or(0) == first);
+                        if !agreed || first == 0 || arg.trim().is_empty() {
+                            coerced.push(arg.to_string());
                             continue;
                         }
-                        let mut coerced = Vec::new();
-                        for (idx, arg) in arg_list.into_iter().enumerate() {
-                            let first = overloads[0].get(idx).copied().unwrap_or(0);
-                            let agreed = overloads
-                                .iter()
-                                .all(|sig| sig.get(idx).copied().unwrap_or(0) == first);
-                            if !agreed || first == 0 || arg.trim().is_empty() {
-                                coerced.push(arg.to_string());
-                                continue;
-                            }
-                            let nested = coerce_call_args(arg, types, funcs, params, ints);
-                            let c = if first == -1 {
-                                coerce_int_expr(&nested, "int", types, funcs)
-                            } else if first == -2 {
-                                coerce_int_expr(&nested, "uint", types, funcs)
-                            } else {
-                                coerce_expr(&nested, first as u8, types, funcs, ints)
-                            };
-                            coerced.push(c);
-                        }
-                        out.push_str(word);
-                        out.push('(');
-                        out.push_str(&coerced.join(", "));
-                        out.push(')');
-                        i = end + 1;
-                        continue;
+                        let nested = coerce_call_args(arg, types, funcs, params, ints);
+                        let c = if first == -1 {
+                            coerce_int_expr(&nested, "int", types, funcs)
+                        } else if first == -2 {
+                            coerce_int_expr(&nested, "uint", types, funcs)
+                        } else {
+                            coerce_expr(&nested, first as u8, types, funcs, ints)
+                        };
+                        coerced.push(c);
                     }
-                    // GLSL builtins take floats, but HLSL happily passes an
-                    // integer variable (`step(0.5, nodeNum)`).
-                    if FLOAT_BUILTINS.contains(&word) && !arg_list.is_empty() {
-                        let mut coerced = Vec::new();
-                        for arg in arg_list {
-                            let nested = coerce_call_args(arg, types, funcs, params, ints);
-                            let t = nested.trim();
-                            if ints.iter().any(|n| n == t) {
-                                coerced.push(format!("float({t})"));
-                            } else {
-                                coerced.push(nested);
-                            }
+                    out.push_str(word);
+                    out.push('(');
+                    out.push_str(&coerced.join(", "));
+                    out.push(')');
+                    i = end + 1;
+                    continue;
+                }
+                // GLSL builtins take floats, but HLSL happily passes an
+                // integer variable (`step(0.5, nodeNum)`).
+                if FLOAT_BUILTINS.contains(&word) && !arg_list.is_empty() {
+                    let mut coerced = Vec::new();
+                    for arg in arg_list {
+                        let nested = coerce_call_args(arg, types, funcs, params, ints);
+                        let t = nested.trim();
+                        if ints.iter().any(|n| n == t) {
+                            coerced.push(format!("float({t})"));
+                        } else {
+                            coerced.push(nested);
                         }
-                        out.push_str(word);
-                        out.push('(');
-                        out.push_str(&coerced.join(", "));
-                        out.push(')');
-                        i = end + 1;
-                        continue;
                     }
+                    out.push_str(word);
+                    out.push('(');
+                    out.push_str(&coerced.join(", "));
+                    out.push(')');
+                    i = end + 1;
+                    continue;
                 }
             }
             out.push_str(word);
@@ -1581,10 +1582,11 @@ pub(crate) fn right_atom(
         while k < bytes.len() && bytes[k].is_ascii_whitespace() {
             k += 1;
         }
-        if k < bytes.len() && bytes[k] == b'(' {
-            if let Some(close) = matching_paren(text, k) {
-                j = close + 1;
-            }
+        if k < bytes.len()
+            && bytes[k] == b'('
+            && let Some(close) = matching_paren(text, k)
+        {
+            j = close + 1;
         }
         let w = infer_width(&text[start..j], types, funcs);
         return Some((start, j, w));
@@ -1844,10 +1846,11 @@ pub(crate) fn hoist_global_initializers(src: &str) -> String {
                             }
                             non_const.push(name.to_string());
                         }
-                    } else if !body.contains(',') && !body.contains('[') {
-                        if let Some(name) = body.split_whitespace().last() {
-                            non_const.push(name.to_string());
-                        }
+                    } else if !body.contains(',')
+                        && !body.contains('[')
+                        && let Some(name) = body.split_whitespace().last()
+                    {
+                        non_const.push(name.to_string());
                     }
                 }
             }
@@ -1857,26 +1860,25 @@ pub(crate) fn hoist_global_initializers(src: &str) -> String {
         depth -= code.matches('}').count() as i32;
     }
     let mut out = lines.join("\n");
-    if !assigns.is_empty() {
-        if let Some(pos) = out.find("void main") {
-            if let Some(open) = out[pos..].find('{') {
-                let at = pos + open + 1;
-                let mut insert = String::new();
-                for (guard, assign) in &assigns {
-                    insert.push('\n');
-                    if guard.is_empty() {
-                        insert.push('\t');
-                    } else {
-                        insert.push_str(&format!("#if {guard}\n\t"));
-                    }
-                    insert.push_str(assign);
-                    if !guard.is_empty() {
-                        insert.push_str("\n#endif");
-                    }
-                }
-                out.insert_str(at, &insert);
+    if !assigns.is_empty()
+        && let Some(pos) = out.find("void main")
+        && let Some(open) = out[pos..].find('{')
+    {
+        let at = pos + open + 1;
+        let mut insert = String::new();
+        for (guard, assign) in &assigns {
+            insert.push('\n');
+            if guard.is_empty() {
+                insert.push('\t');
+            } else {
+                insert.push_str(&format!("#if {guard}\n\t"));
+            }
+            insert.push_str(assign);
+            if !guard.is_empty() {
+                insert.push_str("\n#endif");
             }
         }
+        out.insert_str(at, &insert);
     }
     out
 }
@@ -2253,19 +2255,18 @@ pub(crate) fn coerce_float_modulo(
             } else if bytes[i] == b'/'
                 && bytes.get(i + 1) != Some(&b'=')
                 && (i == 0 || bytes[i - 1] != b'/')
-            {
-                if let (Some((ls, _, _)), Some((rs, re, _))) = (
+                && let (Some((ls, _, _)), Some((rs, re, _))) = (
                     left_atom(code, i, types, funcs),
                     right_atom(code, i, types, funcs),
-                ) {
-                    let left = &code[ls..i];
-                    let right = code[rs..re].trim();
-                    if atom_is_float(left, types)
-                        && !right.is_empty()
-                        && right.chars().all(|c| c.is_ascii_digit())
-                    {
-                        edits.push((rs, re, format!("float({right})")));
-                    }
+                )
+            {
+                let left = &code[ls..i];
+                let right = code[rs..re].trim();
+                if atom_is_float(left, types)
+                    && !right.is_empty()
+                    && right.chars().all(|c| c.is_ascii_digit())
+                {
+                    edits.push((rs, re, format!("float({right})")));
                 }
             }
             i += 1;
@@ -2571,23 +2572,24 @@ pub(crate) fn coerce_return_values(
         let raw = *raw;
         let code = strip_line_comment(raw);
         let trimmed = code.trim_start();
-        if depth == 0 && !trimmed.starts_with('#') {
-            if let Some(w) = function_def_width(trimmed) {
-                pending = Some(w);
-            }
+        if depth == 0
+            && !trimmed.starts_with('#')
+            && let Some(w) = function_def_width(trimmed)
+        {
+            pending = Some(w);
         }
         let mut line = raw.to_string();
         if let Some(rest) = trimmed.strip_prefix("return ") {
             let ret = stack.iter().rev().copied().find(|&w| w > 0).unwrap_or(0);
-            if ret > 0 {
-                if let Some(semi) = rest.rfind(';') {
-                    let expr = rest[..semi].trim();
-                    let coerced = coerce_return_expr(expr, ret, types, funcs, ints, &lines, idx);
-                    if coerced != expr {
-                        let comment = raw.find("//").map(|p| &raw[p..]).unwrap_or("");
-                        let indent = &raw[..raw.len() - raw.trim_start().len()];
-                        line = format!("{indent}return {coerced};{comment}");
-                    }
+            if ret > 0
+                && let Some(semi) = rest.rfind(';')
+            {
+                let expr = rest[..semi].trim();
+                let coerced = coerce_return_expr(expr, ret, types, funcs, ints, &lines, idx);
+                if coerced != expr {
+                    let comment = raw.find("//").map(|p| &raw[p..]).unwrap_or("");
+                    let indent = &raw[..raw.len() - raw.trim_start().len()];
+                    line = format!("{indent}return {coerced};{comment}");
                 }
             }
         }
@@ -2651,16 +2653,16 @@ pub(crate) fn coerce_bool_conditions(
                 while j < line.len() && line.as_bytes()[j].is_ascii_whitespace() {
                     j += 1;
                 }
-                if line.as_bytes().get(j) == Some(&b'(') {
-                    if let Some(end) = matching_paren(&line, j) {
-                        let inner = line[j + 1..end].trim();
-                        if let Some(suffix) = cond_suffix(inner) {
-                            let replacement = format!("({inner} {suffix})");
-                            line.replace_range(j + 1..end, &replacement);
-                        }
-                        from = end + 1;
-                        continue;
+                if line.as_bytes().get(j) == Some(&b'(')
+                    && let Some(end) = matching_paren(&line, j)
+                {
+                    let inner = line[j + 1..end].trim();
+                    if let Some(suffix) = cond_suffix(inner) {
+                        let replacement = format!("({inner} {suffix})");
+                        line.replace_range(j + 1..end, &replacement);
                     }
+                    from = end + 1;
+                    continue;
                 }
                 from = after_kw;
             }
@@ -2846,10 +2848,10 @@ pub(crate) fn reconcile_varyings(vert: &str, frag: &str) -> (String, String) {
     }
     let mut replace: HashMap<String, (u8, u8)> = HashMap::new();
     for (name, &vw) in &vert_out {
-        if let Some(&fw) = frag_in.get(name) {
-            if vw != fw {
-                replace.insert(name.clone(), (vw, fw));
-            }
+        if let Some(&fw) = frag_in.get(name)
+            && vw != fw
+        {
+            replace.insert(name.clone(), (vw, fw));
         }
     }
     if replace.is_empty() {
@@ -2931,12 +2933,12 @@ pub(crate) fn lower_large_varying_kernels(vert: &str, frag: &str) -> (String, St
         extra_decls.push_str("uniform float g_OutlineWidth;\n");
     }
     let mut new_frag = frag.replace("in vec2 v_TexCoordKernel[49];", extra_decls.trim_end());
-    if let Some(pos) = new_frag.find("void main") {
-        if let Some(open) = new_frag[pos..].find('{') {
-            let at = pos + open + 1;
-            let setup = "\n\tvec2 v_TexCoordKernel[49];\n\tvec2 _tk_step = vec2(1.0 / g_Texture0Resolution.z, 1.0 / g_Texture0Resolution.w) * g_OutlineWidth;\n\tint _tk_idx = 0;\n\tfor (int _tk_y = -3; _tk_y <= 3; _tk_y++) {\n\t\tfor (int _tk_x = -3; _tk_x <= 3; _tk_x++) {\n\t\t\tv_TexCoordKernel[_tk_idx++] = v_TexCoord.xy + vec2(float(_tk_x), float(_tk_y)) * _tk_step;\n\t\t}\n\t}\n";
-            new_frag.insert_str(at, setup);
-        }
+    if let Some(pos) = new_frag.find("void main")
+        && let Some(open) = new_frag[pos..].find('{')
+    {
+        let at = pos + open + 1;
+        let setup = "\n\tvec2 v_TexCoordKernel[49];\n\tvec2 _tk_step = vec2(1.0 / g_Texture0Resolution.z, 1.0 / g_Texture0Resolution.w) * g_OutlineWidth;\n\tint _tk_idx = 0;\n\tfor (int _tk_y = -3; _tk_y <= 3; _tk_y++) {\n\t\tfor (int _tk_x = -3; _tk_x <= 3; _tk_x++) {\n\t\t\tv_TexCoordKernel[_tk_idx++] = v_TexCoord.xy + vec2(float(_tk_x), float(_tk_y)) * _tk_step;\n\t\t}\n\t}\n";
+        new_frag.insert_str(at, setup);
     }
     (new_vert, new_frag)
 }
@@ -2961,12 +2963,13 @@ pub(crate) fn writes_ident(code: &str, name: &str) -> bool {
                 while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                     j += 1;
                 }
-            } else if j < bytes.len() && bytes[j] == b'[' {
-                if let Some(close) = bytes[j..].iter().position(|&b| b == b']') {
-                    j += close + 1;
-                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                        j += 1;
-                    }
+            } else if j < bytes.len()
+                && bytes[j] == b'['
+                && let Some(close) = bytes[j..].iter().position(|&b| b == b']')
+            {
+                j += close + 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
                 }
             }
             let b0 = bytes.get(j).copied().unwrap_or(0);
@@ -2992,19 +2995,18 @@ pub(crate) fn make_written_inputs_mutable(frag: &str) -> String {
     for raw in frag.lines() {
         let code = strip_line_comment(raw);
         let t = code.trim_start();
-        if depth == 0 {
-            if let Some(rest) = t.strip_prefix("in ") {
-                let mut words = rest.split_whitespace();
-                if let (Some(ty), Some(raw_name)) = (words.next(), words.next()) {
-                    if matches!(ty, "float" | "vec2" | "vec3" | "vec4")
-                        && !raw_name.contains('[')
-                        && !raw_name.contains('(')
-                    {
-                        let name = raw_name.trim_end_matches(';');
-                        if !name.is_empty() && !candidates.iter().any(|c| c == name) {
-                            candidates.push(name.to_string());
-                        }
-                    }
+        if depth == 0
+            && let Some(rest) = t.strip_prefix("in ")
+        {
+            let mut words = rest.split_whitespace();
+            if let (Some(ty), Some(raw_name)) = (words.next(), words.next())
+                && matches!(ty, "float" | "vec2" | "vec3" | "vec4")
+                && !raw_name.contains('[')
+                && !raw_name.contains('(')
+            {
+                let name = raw_name.trim_end_matches(';');
+                if !name.is_empty() && !candidates.iter().any(|c| c == name) {
+                    candidates.push(name.to_string());
                 }
             }
         }
@@ -3040,17 +3042,17 @@ pub(crate) fn make_written_inputs_mutable(frag: &str) -> String {
         let code = strip_line_comment(raw);
         let t = code.trim_start();
         let mut emitted = false;
-        if depth == 0 {
-            if let Some(rest) = t.strip_prefix("in ") {
-                let mut words = rest.split_whitespace();
-                if let (Some(ty), Some(raw_name)) = (words.next(), words.next()) {
-                    let name = raw_name.trim_end_matches(';');
-                    if written.iter().any(|w| w == name) {
-                        let indent = &raw[..raw.len() - raw.trim_start().len()];
-                        out_lines.push(raw.to_string());
-                        out_lines.push(format!("{indent}{ty} _rw_{name};"));
-                        emitted = true;
-                    }
+        if depth == 0
+            && let Some(rest) = t.strip_prefix("in ")
+        {
+            let mut words = rest.split_whitespace();
+            if let (Some(ty), Some(raw_name)) = (words.next(), words.next()) {
+                let name = raw_name.trim_end_matches(';');
+                if written.iter().any(|w| w == name) {
+                    let indent = &raw[..raw.len() - raw.trim_start().len()];
+                    out_lines.push(raw.to_string());
+                    out_lines.push(format!("{indent}{ty} _rw_{name};"));
+                    emitted = true;
                 }
             }
         }
@@ -3079,15 +3081,15 @@ pub(crate) fn make_written_inputs_mutable(frag: &str) -> String {
     }
 
     let mut out = out_lines.join("\n");
-    if let Some(pos) = out.find("void main") {
-        if let Some(open) = out[pos..].find('{') {
-            let at = pos + open + 1;
-            let inits: Vec<String> = written
-                .iter()
-                .map(|name| format!("_rw_{name} = {name};"))
-                .collect();
-            out.insert_str(at, &format!("\n\t{}", inits.join("\n\t")));
-        }
+    if let Some(pos) = out.find("void main")
+        && let Some(open) = out[pos..].find('{')
+    {
+        let at = pos + open + 1;
+        let inits: Vec<String> = written
+            .iter()
+            .map(|name| format!("_rw_{name} = {name};"))
+            .collect();
+        out.insert_str(at, &format!("\n\t{}", inits.join("\n\t")));
     }
     out
 }
@@ -3132,16 +3134,16 @@ pub(crate) fn promote_uniforms_in_shader(src: &str, updates: &HashMap<String, (u
         let code = strip_line_comment(raw);
         let t = code.trim_start();
         let mut handled = false;
-        if depth == 0 {
-            if let Some(rest) = t.strip_prefix("uniform ") {
-                let mut words = rest.split_whitespace();
-                if let (Some(_ty), Some(raw_name)) = (words.next(), words.next()) {
-                    let name = raw_name.trim_end_matches(';');
-                    if let Some(&(_, to_w)) = updates.get(name) {
-                        let indent = &raw[..raw.len() - raw.trim_start().len()];
-                        out.push_str(&format!("{indent}uniform {} {name};\n", type_for(to_w)));
-                        handled = true;
-                    }
+        if depth == 0
+            && let Some(rest) = t.strip_prefix("uniform ")
+        {
+            let mut words = rest.split_whitespace();
+            if let (Some(_ty), Some(raw_name)) = (words.next(), words.next()) {
+                let name = raw_name.trim_end_matches(';');
+                if let Some(&(_, to_w)) = updates.get(name) {
+                    let indent = &raw[..raw.len() - raw.trim_start().len()];
+                    out.push_str(&format!("{indent}uniform {} {name};\n", type_for(to_w)));
+                    handled = true;
                 }
             }
         }

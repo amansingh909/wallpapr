@@ -423,7 +423,7 @@ impl Service {
                     Err(e) => {
                         let msg = format!("{e:#}");
                         let n = self.draw_errors.get(s).map_or(0, |(n, _)| *n) + 1;
-                        if n == 1 || n % 300 == 0 {
+                        if n == 1 || n.is_multiple_of(300) {
                             tracing::warn!("{s}: {msg} ({n} times in a row)");
                         }
                         self.draw_errors.insert(s.clone(), (n, msg));

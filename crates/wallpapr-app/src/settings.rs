@@ -273,10 +273,10 @@ impl SettingsPage {
         let assets_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         assets_box.append(&choose_assets);
         let assets_row = row("Wallpaper Engine assets folder", None, &assets_box);
-        if let Some(text) = assets_row.child().and_then(|b| b.first_child()) {
-            if let Some(text) = text.downcast_ref::<gtk::Box>() {
-                text.append(&assets);
-            }
+        if let Some(text) = assets_row.child().and_then(|b| b.first_child())
+            && let Some(text) = text.downcast_ref::<gtk::Box>()
+        {
+            text.append(&assets);
         }
         let folders = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)

@@ -894,7 +894,9 @@ impl Dispatch<ZcosmicToplevelHandleV1, u32> for Desktop {
         match event {
             E::State { state: raw } => {
                 let states: Vec<u32> = raw
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
                     .collect();
                 state.windows.state(*id, &states);

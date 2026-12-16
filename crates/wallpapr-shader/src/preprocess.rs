@@ -391,12 +391,11 @@ pub(crate) fn preprocess(src: &str, vertex: bool, combos: &[(String, i32)]) -> S
     // (the OpenGL ES preprocessor instead rejects them).
     let mut defined: Vec<String> = combos.iter().map(|(n, _)| n.clone()).collect();
     for line in prelude.lines().chain(src.lines()) {
-        if let Some(rest) = line.trim_start().strip_prefix("#define ") {
-            if let Some(name) = rest.split(|c: char| c.is_whitespace() || c == '(').next() {
-                if !name.is_empty() {
-                    defined.push(name.to_string());
-                }
-            }
+        if let Some(rest) = line.trim_start().strip_prefix("#define ")
+            && let Some(name) = rest.split(|c: char| c.is_whitespace() || c == '(').next()
+            && !name.is_empty()
+        {
+            defined.push(name.to_string());
         }
     }
     // Rewriting the `#if` lines instead of defining the names keeps

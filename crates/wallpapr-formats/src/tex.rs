@@ -418,7 +418,9 @@ impl TexFile {
                 let out = match self.format {
                     TexFormat::Rgba8888 => m.data[..px * 4].to_vec(),
                     TexFormat::Rg88 => m.data[..px * 2]
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .flat_map(|c| [c[0], c[0], c[0], c[1]])
                         .collect(),
                     TexFormat::R8 => m.data[..px].iter().flat_map(|&v| [v; 4]).collect(),

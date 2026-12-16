@@ -167,6 +167,42 @@ import json, sys
 assert any(e["screens"] for e in json.load(sys.stdin)["data"])' || fail "list names the screens showing a wallpaper"
 ok "per-wallpaper options"
 
+# Stop: with "stop" for both focus rules, every screen stops while a window
+# has focus (the focused one's screen by one rule, the others by the other).
+# The service must stay responsive and nearly idle while screens are
+# stopped, and every screen must come back once the rules say run again.
+rules() {
+    RAW '{"cmd":"settings"}' | python3 -I -c '
+import json, sys
+s = json.load(sys.stdin)["data"]
+s["focused"] = sys.argv[1]
+s["unused_screen"] = sys.argv[1]
+print(json.dumps({"cmd": "set_settings", "settings": s}))' "$1"
+}
+cpu_ticks() { awk '{print $14 + $15}' "/proc/$PID/stat"; }
+W set gtr > /dev/null || fail "set gtr on every screen again"
+RAW "$(rules stop)" | grep -q '"ok":true' || fail "stop rules saved"
+sleep 3
+STOPPED=$(W --json status | python3 -I -c '
+import json, sys
+print(sum(sc["state"].startswith("stopped") for sc in json.load(sys.stdin)["data"]["screens"]))')
+if [ "$STOPPED" -eq 0 ]; then
+    ok "stop: skipped (no window has focus)"
+else
+    BEFORE=$(cpu_ticks)
+    sleep 3
+    USED=$(( $(cpu_ticks) - BEFORE ))
+    [ "$USED" -lt 30 ] || fail "the service used $USED CPU ticks in 3 s with $STOPPED screen(s) stopped"
+    timeout 2 target/release/wallpapr status > /dev/null || fail "the service stopped answering with screens stopped"
+    RAW "$(rules run)" | grep -q '"ok":true' || fail "run rules saved"
+    sleep 4
+    W --json status | python3 -I -c '
+import json, sys
+s = {sc["name"]: sc["state"] for sc in json.load(sys.stdin)["data"]["screens"]}
+assert all(v == "showing" for v in s.values()), s' || fail "stopped screens came back"
+    ok "stop: $STOPPED screen(s) stopped, service idle ($USED ticks in 3 s), all back after"
+fi
+
 W clear > /dev/null || fail "clear"
 W --json status | grep -q '"state": "no wallpaper"' || fail "clear shows in status"
 ok "clear"

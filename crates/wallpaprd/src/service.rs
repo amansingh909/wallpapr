@@ -200,14 +200,21 @@ impl Service {
                 self.decisions.insert(s.name, d);
             }
         }
-        if self.stopped_settled(Instant::now()) != self.stopped {
-            self.regroup();
+        let settled = self.stopped_settled(Instant::now());
+        if settled != self.stopped {
+            self.regroup_with(settled);
         }
     }
 
-    /// Matches screens, saved wallpapers and loaded instances, and shows or
-    /// hides each screen's surface.
+    /// Matches screens, saved wallpapers and loaded instances, and shows,
+    /// parks or hides each screen's surface.
     pub fn regroup(&mut self) {
+        let stopped = self.stopped_settled(Instant::now());
+        self.regroup_with(stopped);
+    }
+
+    /// `regroup` with the stopped screens already worked out.
+    fn regroup_with(&mut self, stopped: BTreeSet<String>) {
         let screens = self.desktop.screens();
         let views: Vec<ScreenView> = screens
             .iter()
@@ -217,7 +224,6 @@ impl Service {
                 wallpaper: self.state.wallpaper_for(&s.name).map(Path::to_path_buf),
             })
             .collect();
-        let stopped = self.stopped_settled(Instant::now());
         let groups = group(&running_views(views, &|n| stopped.contains(n)));
         let assets = self.assets();
         let opts: HashMap<PathBuf, LoadOptions> = groups
@@ -262,6 +268,7 @@ impl Service {
                 self.coverage.forget(&s.name);
             }
         }
+        self.unstop_since.retain(|n, _| stopped.contains(n));
         self.stopped = stopped;
     }
 
@@ -638,7 +645,12 @@ impl Service {
         if asked.gpu != self.config.gpu {
             notes.push("the graphics card changes when Wallpapr restarts".to_string());
         }
-        match store_settings(&self.paths.config, asked) {
+        if self.config_error.is_some() && self.paths.config.is_file() {
+            notes.push(
+                "the old settings file had an error and is kept as config.toml.bak".to_string(),
+            );
+        }
+        match store_settings(&self.paths.config, asked, self.config_error.is_some()) {
             Ok(saved) => {
                 self.config = saved;
                 self.config_error = None;

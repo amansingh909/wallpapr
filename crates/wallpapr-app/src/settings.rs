@@ -50,6 +50,13 @@ pub fn scale_choices() -> [f32; 3] {
     [0.5, 0.75, 1.0]
 }
 
+/// Whether a change may be sent: only once the real settings have been
+/// shown (so defaults never overwrite them), and not while the code fills
+/// the controls.
+pub fn may_send(loaded: bool, loading: bool) -> bool {
+    loaded && !loading
+}
+
 /// The index of the choice nearest `value`.
 pub fn nearest(choices: &[f32], value: f32) -> u32 {
     let mut best = 0;
@@ -63,8 +70,11 @@ pub fn nearest(choices: &[f32], value: f32) -> u32 {
 
 struct Inner {
     current: RefCell<Settings>,
+    /// The real settings have been shown at least once.
+    loaded: Cell<bool>,
     /// Set while the code fills the controls, so fills are not sent back.
     loading: Cell<bool>,
+    page: gtk::Box,
     /// A slider's send waiting for the slider to rest.
     pending: RefCell<Option<glib::SourceId>>,
     in_flight: Cell<bool>,
@@ -205,6 +215,7 @@ impl SettingsPage {
             .margin_end(24)
             .width_request(560)
             .halign(gtk::Align::Center)
+            .sensitive(false)
             .build();
 
         let r_fullscreen = row("A window is fullscreen", None, &fullscreen);
@@ -331,7 +342,9 @@ impl SettingsPage {
 
         let inner = Rc::new(Inner {
             current: RefCell::new(Settings::default()),
+            loaded: Cell::new(false),
             loading: Cell::new(false),
+            page: page.clone(),
             pending: RefCell::new(None),
             in_flight: Cell::new(false),
             dirty: Cell::new(false),
@@ -433,7 +446,7 @@ fn edit(weak: &Weak<Inner>, change: impl FnOnce(&mut Settings), slider: bool) {
     let Some(inner) = weak.upgrade() else {
         return;
     };
-    if inner.loading.get() {
+    if !may_send(inner.loaded.get(), inner.loading.get()) {
         return;
     }
     change(&mut inner.current.borrow_mut());
@@ -527,6 +540,9 @@ fn refresh(weak: Weak<Inner>) {
                     .ok()
                     .and_then(|r| serde_json::from_value::<Status>(r.data).ok());
                 show(&inner, &s, status.as_ref());
+                if let Some(e) = status.as_ref().and_then(|st| st.config_error.as_deref()) {
+                    (inner.notify)(Some(crate::service::config_problem(e)));
+                }
             }
             Ok(Err(e)) => (inner.notify)(Some(format!("Could not read the settings: {e}"))),
             Err(e) => (inner.notify)(Some(format!("Could not read the settings: {e}"))),
@@ -573,6 +589,8 @@ fn show(inner: &Rc<Inner>, s: &Settings, status: Option<&Status>) {
             .set_tooltip_text((!st.cover_pause_available).then_some(WINDOW_INFO_TIP));
     }
     inner.loading.set(false);
+    inner.loaded.set(true);
+    inner.page.set_sensitive(true);
 }
 
 fn fill_folders(inner: &Rc<Inner>, folders: &[PathBuf]) {
@@ -663,6 +681,13 @@ mod tests {
             assert_eq!(index_battery(battery_index(b)), b);
         }
         assert_eq!(index_battery(99), BatteryAction::Saver);
+    }
+
+    #[test]
+    fn nothing_sent_before_the_real_settings_load() {
+        assert!(!may_send(false, false), "not loaded yet");
+        assert!(!may_send(true, true), "filling the controls");
+        assert!(may_send(true, false));
     }
 
     #[test]

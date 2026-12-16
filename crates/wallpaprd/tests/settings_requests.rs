@@ -30,7 +30,7 @@ fn set_settings_saves_and_applies() {
         particle_speed: f32::NAN,
         ..Settings::default()
     };
-    let stored = store_settings(&path, asked).unwrap();
+    let stored = store_settings(&path, asked, false).unwrap();
     assert_eq!(stored.fps, 144, "clamped before saving");
     assert_eq!(stored.particle_speed, 1.0);
     assert_eq!(stored.fullscreen, Action::Stop);
@@ -208,4 +208,73 @@ fn example_config_is_the_defaults() {
     let (s, err) = wallpaprd::config::load(&example, dir.path());
     assert_eq!(err, None);
     assert_eq!(s, Settings::default());
+}
+
+#[test]
+fn settle_gives_the_same_answer_twice() {
+    use std::collections::{BTreeSet, HashMap};
+    use std::time::{Duration, Instant};
+    use wallpaprd::rules::settle_stopped;
+    let delay = Duration::from_millis(1500);
+    let set = |v: &[&str]| {
+        v.iter()
+            .map(|s| s.to_string())
+            .collect::<BTreeSet<String>>()
+    };
+    let t0 = Instant::now();
+    let mut since = HashMap::new();
+    let before = set(&["A"]);
+    assert_eq!(
+        settle_stopped(&set(&[]), &before, &mut since, t0, delay),
+        set(&["A"])
+    );
+    // The service asks twice at one instant (once to decide to regroup, once
+    // inside the regroup): both answers must agree.
+    let done = t0 + delay;
+    let first = settle_stopped(&set(&[]), &before, &mut since, done, delay);
+    let second = settle_stopped(&set(&[]), &before, &mut since, done, delay);
+    assert_eq!(first, set(&[]));
+    assert_eq!(second, set(&[]));
+}
+
+#[test]
+fn saving_over_a_broken_file_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "fps = \"fast\"\n# my notes\n").unwrap();
+    let stored = wallpaprd::rules::store_settings(&path, Settings::default(), true).unwrap();
+    assert_eq!(stored, Settings::default());
+    let backup = dir.path().join("config.toml.bak");
+    assert_eq!(
+        std::fs::read_to_string(&backup).unwrap(),
+        "fps = \"fast\"\n# my notes\n"
+    );
+    // A file that loaded fine is not backed up.
+    std::fs::remove_file(&backup).unwrap();
+    wallpaprd::rules::store_settings(&path, Settings::default(), false).unwrap();
+    assert!(!backup.exists());
+}
+
+#[test]
+fn failed_login_setup_leaves_no_unit() {
+    let dir = tempfile::tempdir().unwrap();
+    let unit = dir.path().join("systemd/user/wallpaprd.service");
+    let exe = Path::new("/usr/bin/wallpaprd");
+    let refuse = |args: &[&str]| -> Result<(), String> {
+        if args[0] == "enable" {
+            Err("systemctl: not found".into())
+        } else {
+            Ok(())
+        }
+    };
+    let r = wallpaprd::rules::set_start_at_login_with(true, exe, dir.path(), &refuse);
+    assert!(r.is_err());
+    assert!(
+        !unit.exists(),
+        "a failed enable must not leave the unit behind"
+    );
+    let accept = |_: &[&str]| -> Result<(), String> { Ok(()) };
+    wallpaprd::rules::set_start_at_login_with(true, exe, dir.path(), &accept).unwrap();
+    assert!(unit.exists());
+    wallpaprd::rules::set_start_at_login_with(false, exe, dir.path(), &accept).unwrap();
 }

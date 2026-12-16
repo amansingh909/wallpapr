@@ -41,9 +41,16 @@ pub fn running_views(views: Vec<ScreenView>, stopped: &dyn Fn(&str) -> bool) -> 
         .collect()
 }
 
-/// Validates and saves settings; returns what was saved.
-pub fn store_settings(path: &Path, asked: Settings) -> Result<Settings, String> {
+/// Validates and saves settings; returns what was saved. With
+/// `keep_old`, the file there (one that failed to load) is first kept as
+/// `<name>.bak`, so hand edits are not lost.
+pub fn store_settings(path: &Path, asked: Settings, keep_old: bool) -> Result<Settings, String> {
     let s = asked.validated();
+    if keep_old && path.is_file() {
+        let mut backup = path.as_os_str().to_owned();
+        backup.push(".bak");
+        std::fs::copy(path, &backup).map_err(|e| format!("keeping the old settings file: {e}"))?;
+    }
     crate::config::save(path, &s).map_err(|e| format!("saving {}: {e}", path.display()))?;
     Ok(s)
 }
@@ -68,7 +75,7 @@ pub fn unit_text(wallpaprd: &Path) -> String {
 }
 
 /// Turns starting at login on (writes the unit for `wallpaprd` and enables
-/// it) or off (disables it).
+/// it) or off (disables it), running `systemctl --user`.
 pub fn set_start_at_login(on: bool, wallpaprd: &Path, config_home: &Path) -> Result<(), String> {
     let run = |args: &[&str]| -> Result<(), String> {
         let out = std::process::Command::new("systemctl")
@@ -86,17 +93,30 @@ pub fn set_start_at_login(on: bool, wallpaprd: &Path, config_home: &Path) -> Res
             ))
         }
     };
-    if on {
-        let dir = config_home.join("systemd/user");
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let unit = dir.join("wallpaprd.service");
-        std::fs::write(&unit, unit_text(wallpaprd))
-            .map_err(|e| format!("{}: {e}", unit.display()))?;
-        run(&["daemon-reload"])?;
-        run(&["enable", "wallpaprd.service"])
-    } else {
-        run(&["disable", "wallpaprd.service"])
+    set_start_at_login_with(on, wallpaprd, config_home, &run)
+}
+
+/// [`set_start_at_login`] with `systemctl` given as `run`. When enabling
+/// fails, the unit file written for it is removed again, so it cannot
+/// later make the app ask systemd to start a service it does not know.
+pub fn set_start_at_login_with(
+    on: bool,
+    wallpaprd: &Path,
+    config_home: &Path,
+    run: &dyn Fn(&[&str]) -> Result<(), String>,
+) -> Result<(), String> {
+    let dir = config_home.join("systemd/user");
+    let unit = dir.join("wallpaprd.service");
+    if !on {
+        return run(&["disable", "wallpaprd.service"]);
     }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::write(&unit, unit_text(wallpaprd)).map_err(|e| format!("{}: {e}", unit.display()))?;
+    let enabled = run(&["daemon-reload"]).and_then(|()| run(&["enable", "wallpaprd.service"]));
+    if enabled.is_err() {
+        let _ = std::fs::remove_file(&unit);
+    }
+    enabled
 }
 
 /// Fills each library entry's `screens` from `(screen, wallpaper)` pairs.
@@ -127,7 +147,9 @@ pub fn clean_options(o: WallpaperOptions) -> WallpaperOptions {
 /// once; a stopped screen whose rules say run again restarts only after
 /// they have said so for `delay` (a placeholder's first overlap reports
 /// take a moment, and until they come its windows look gone). `since`
-/// keeps when each stopped screen's rules started saying run.
+/// keeps when each stopped screen's rules started saying run; an entry
+/// stays until the screen leaves `before`, so asking again at the same
+/// moment gives the same answer.
 pub fn settle_stopped(
     rules: &std::collections::BTreeSet<String>,
     before: &std::collections::BTreeSet<String>,
@@ -141,8 +163,6 @@ pub fn settle_stopped(
         let t = *since.entry(n.clone()).or_insert(now);
         if now.duration_since(t) < delay {
             out.insert(n.clone());
-        } else {
-            since.remove(n);
         }
     }
     out

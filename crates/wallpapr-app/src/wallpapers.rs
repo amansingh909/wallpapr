@@ -326,9 +326,14 @@ fn refresh(weak: Weak<Inner>) {
                 return;
             }
         };
+        let mut problem = None;
         if let Ok(r) = status
             && let Ok(s) = serde_json::from_value::<Status>(r.data)
         {
+            problem = s
+                .config_error
+                .as_deref()
+                .map(crate::service::config_problem);
             *inner.screens.borrow_mut() = s.screens.into_iter().map(|s| s.name).collect();
         }
         if let Ok(r) = settings
@@ -336,7 +341,7 @@ fn refresh(weak: Weak<Inner>) {
         {
             inner.defaults.set((s.particle_speed, s.particle_size));
         }
-        (inner.notify)(None);
+        (inner.notify)(problem);
         fill(&inner, entries);
     });
 }

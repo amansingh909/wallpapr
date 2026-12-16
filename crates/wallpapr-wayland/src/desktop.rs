@@ -296,6 +296,9 @@ impl Desktop {
             self.hide(name);
             return Ok(false);
         }
+        if self.is_parked(name) {
+            return Ok(true);
+        }
         self.show(name, false)?;
         let i = self
             .index(name)
@@ -570,7 +573,9 @@ impl Desktop {
         sh.buffer = buffer;
         // A new size gets a fresh frame right away.
         sh.awaiting_frame = false;
-        if changed {
+        // A placeholder's 1x1 buffer is not a new screen size (`screens`
+        // reports the mode size while parked), so it does not regroup.
+        if changed && !parked {
             self.events.push(DesktopEvent::ScreenResized(name, buffer));
         }
     }

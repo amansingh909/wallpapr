@@ -276,3 +276,17 @@ fn clear_one_screen_after_set_all() {
     s.set(None, PathBuf::from("/w/beach"));
     assert_eq!(s.wallpaper_for("HDMI-A-2"), Some(Path::new("/w/beach")));
 }
+
+#[test]
+fn particle_speed_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cfg, _) = Config::load(&dir.path().join("none.toml"), dir.path());
+    assert_eq!(cfg.particle_speed, 1.0);
+    let path = dir.path().join("config.toml");
+    write(&path, "particle_speed = 0.2\n");
+    assert_eq!(Config::load(&path, dir.path()).0.particle_speed, 0.2);
+    write(&path, "particle_speed = 0\n");
+    assert_eq!(Config::load(&path, dir.path()).0.particle_speed, 0.05);
+    write(&path, "particle_speed = 100\n");
+    assert_eq!(Config::load(&path, dir.path()).0.particle_speed, 4.0);
+}

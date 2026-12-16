@@ -57,8 +57,19 @@ pub struct Diagnostics {
 }
 
 /// Choices made when a scene loads.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LoadOptions {
     /// Caps every particle system's count; `Some(0)` turns particles off.
     pub max_particles: Option<u32>,
+    /// How fast particle time runs: 1.0 is the scene's own speed.
+    pub particle_speed: f32,
+}
+
+impl Default for LoadOptions {
+    fn default() -> LoadOptions {
+        LoadOptions {
+            max_particles: None,
+            particle_speed: 1.0,
+        }
+    }
 }

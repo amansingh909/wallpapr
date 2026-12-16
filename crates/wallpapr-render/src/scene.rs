@@ -57,6 +57,8 @@ pub struct SceneRenderer {
     props: UserProperties,
     ortho: Vec2,
     zoom: f32,
+    /// Particle time per second of frame time.
+    particle_speed: f32,
     clear: [f32; 4],
     layers: Vec<ImageLayer>,
     systems: Vec<(usize, Particles)>,
@@ -238,6 +240,7 @@ impl SceneRenderer {
             props,
             ortho,
             zoom: g.zoom,
+            particle_speed: opts.particle_speed.max(0.0),
             clear,
             layers,
             systems,
@@ -251,6 +254,14 @@ impl SceneRenderer {
 
     pub fn diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
+    }
+
+    /// Simulated seconds of each particle system, in load order.
+    pub fn particle_elapsed(&self) -> Vec<f32> {
+        self.systems
+            .iter()
+            .map(|(_, s)| s.sys.elapsed_time())
+            .collect()
     }
 
     /// The canvas size each effect layer used in the last frame.
@@ -338,7 +349,7 @@ impl SceneRenderer {
                         [pointer[0] * self.ortho.x, (1.0 - pointer[1]) * self.ortho.y];
                     let sys = &mut self.systems[pi].1;
                     sys.set_world(worlds[oi]);
-                    sys.update(frame.delta as f32, pointer_world);
+                    sys.update(frame.delta as f32 * self.particle_speed, pointer_world);
                     let copy = if sys.refract() {
                         Self::canvas_for(&mut self.frame_copy, &mut self.pool, gl, w, h)?;
                         let (src, dst) = (

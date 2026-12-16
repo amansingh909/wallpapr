@@ -206,6 +206,7 @@ fn odd_sizes_render() {
     let dir = require!(wallpaper("gtr"));
     let opts = LoadOptions {
         max_particles: Some(0),
+        ..LoadOptions::default()
     };
     for (w, h) in [(1, 1), (2560, 1440)] {
         let (img, _) = render(&gl, &dir, w, h, 2, &opts);
@@ -231,4 +232,41 @@ fn three_d_models_are_reported_as_unsupported() {
         Err(e) => format!("{e:#}"),
     };
     assert!(err.contains("3D models"), "{err}");
+}
+
+#[test]
+fn particle_speed_scales_time() {
+    require!(assets());
+    let gl = require!(HeadlessGl::new(None).ok());
+    let project = Project::load(&require!(wallpaper("gtr"))).unwrap();
+    let vfs = Vfs::new(&project, assets()).unwrap();
+    let elapsed = |speed: f32| {
+        let opts = LoadOptions {
+            particle_speed: speed,
+            ..LoadOptions::default()
+        };
+        let mut scene = SceneRenderer::load(gl.gl(), &project, &vfs, &opts).unwrap();
+        for i in 0..30 {
+            let f = Frame {
+                width: 320,
+                height: 180,
+                time: i as f64 / 30.0,
+                delta: 1.0 / 30.0,
+                frame: i,
+                mouse: [160.0, 90.0],
+            };
+            scene.draw(gl.gl(), &f).unwrap();
+        }
+        let e = scene.particle_elapsed();
+        scene.destroy(gl.gl());
+        e
+    };
+    let (normal, slow) = (elapsed(1.0), elapsed(0.25));
+    assert_eq!(normal.len(), slow.len());
+    assert!(!normal.is_empty());
+    for (n, s) in normal.iter().zip(&slow) {
+        // One second of frames: the slow systems advance a quarter second.
+        assert!(((n - s) - 0.75).abs() < 0.02, "normal {n} slow {s}");
+    }
+    assert_eq!(LoadOptions::default().particle_speed, 1.0);
 }

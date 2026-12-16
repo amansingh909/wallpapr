@@ -62,6 +62,7 @@ struct RawConfig {
     library: Vec<String>,
     fps: u32,
     gpu: GpuChoice,
+    particle_speed: f32,
     pause: PauseRules,
     battery: BatteryProfile,
 }
@@ -73,6 +74,7 @@ impl Default for RawConfig {
             library: Vec::new(),
             fps: 30,
             gpu: GpuChoice::Auto,
+            particle_speed: 1.0,
             pause: PauseRules::default(),
             battery: BatteryProfile::default(),
         }
@@ -88,6 +90,8 @@ pub struct Config {
     pub library: Vec<PathBuf>,
     pub fps: u32,
     pub gpu: GpuChoice,
+    /// How fast particles move: 1.0 is each scene's own speed.
+    pub particle_speed: f32,
     pub pause: PauseRules,
     pub battery: BatteryProfile,
 }
@@ -122,6 +126,7 @@ impl Config {
             library: raw.library.iter().map(|l| expand_home(l, home)).collect(),
             fps: raw.fps.clamp(1, 144),
             gpu: raw.gpu,
+            particle_speed: raw.particle_speed.clamp(0.05, 4.0),
             pause,
             battery,
         }

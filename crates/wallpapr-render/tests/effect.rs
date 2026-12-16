@@ -95,6 +95,7 @@ fn gtr_effects_animate() {
         &vfs,
         &LoadOptions {
             max_particles: Some(0),
+            ..LoadOptions::default()
         },
     )
     .unwrap();

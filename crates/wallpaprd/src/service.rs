@@ -103,6 +103,7 @@ impl Service {
     fn load_options(&self) -> LoadOptions {
         LoadOptions {
             max_particles: self.profile().max_particles,
+            particle_speed: self.config.particle_speed,
         }
     }
 

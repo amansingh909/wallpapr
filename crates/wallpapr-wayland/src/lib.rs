@@ -1,12 +1,14 @@
 //! Wallpapr's side of Wayland: one background layer surface per screen,
 //! drawn with OpenGL ES 3 on the compositor's GPU.
 
+mod closing;
 mod cosmic;
 mod desktop;
 mod gl;
 mod overlap;
 mod windows;
 
+pub use closing::ClosingWindows;
 pub use desktop::{Desktop, DesktopEvent, ScreenInfo, buffer_size, connect};
 pub use overlap::{OverlapTracker, Rect, covered_fraction};
 pub use smithay_client_toolkit::reexports::calloop;

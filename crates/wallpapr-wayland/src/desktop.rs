@@ -3,9 +3,6 @@
 use anyhow::{Context as _, anyhow};
 use khronos_egl as egl;
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState, Region};
-use smithay_client_toolkit::foreign_toplevel_list::{
-    ForeignToplevelList, ForeignToplevelListHandler,
-};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::shell::WaylandSurface;
@@ -14,15 +11,19 @@ use smithay_client_toolkit::shell::wlr_layer::{
     LayerSurfaceConfigure, SurfaceKind,
 };
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_foreign_toplevel_list, delegate_layer, delegate_output,
-    delegate_registry, registry_handlers,
+    delegate_compositor, delegate_layer, delegate_output, delegate_registry, registry_handlers,
 };
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_output::{self, Transform, WlOutput};
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_egl::WlEglSurface;
-use wayland_protocols::ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1;
+use wayland_protocols::ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_handle_v1::{
+    self, ExtForeignToplevelHandleV1,
+};
+use wayland_protocols::ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_list_v1::{
+    self, ExtForeignToplevelListV1,
+};
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{
     self, WpFractionalScaleV1,
@@ -30,6 +31,7 @@ use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1:
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 
+use crate::closing::ClosingWindows;
 use crate::cosmic::overlap_notify::zcosmic_overlap_notification_v1::{
     self, ZcosmicOverlapNotificationV1,
 };
@@ -111,7 +113,11 @@ pub struct Desktop {
     layer_shell: LayerShell,
     fractional: Option<WpFractionalScaleManagerV1>,
     viewporter: Option<WpViewporter>,
-    toplevels: ForeignToplevelList,
+    /// Window list handles by id: open windows, and closed ones kept until
+    /// no overlap report can still name them (see `ClosingWindows`).
+    handles: std::collections::HashMap<u32, ExtForeignToplevelHandleV1>,
+    closing: ClosingWindows,
+    _toplevel_list: Option<ExtForeignToplevelListV1>,
     overlap_notify: Option<ZcosmicOverlapNotifyV1>,
     toplevel_info: Option<ZcosmicToplevelInfoV1>,
     /// Per-window info objects, by the window list handle's id.
@@ -138,9 +144,12 @@ pub fn connect() -> anyhow::Result<(Connection, EventQueue<Desktop>, Desktop)> {
         .bind::<WpFractionalScaleManagerV1, _, _>(&qh, 1..=1, ())
         .ok();
     let viewporter = globals.bind::<WpViewporter, _, _>(&qh, 1..=1, ()).ok();
-    // Overlap reports name windows by these handles, so the list is bound
-    // even though Wallpapr does not read it otherwise.
-    let toplevels = ForeignToplevelList::new(&globals, &qh);
+    // Overlap reports and window info both name windows by these handles.
+    // Bound here and not through the toolkit, which destroys a handle as
+    // soon as its window closes (see `ClosingWindows`).
+    let toplevel_list = globals
+        .bind::<ExtForeignToplevelListV1, _, _>(&qh, 1..=1, ())
+        .ok();
     let overlap_notify = globals
         .bind::<ZcosmicOverlapNotifyV1, _, _>(&qh, 1..=1, ())
         .ok();
@@ -157,7 +166,9 @@ pub fn connect() -> anyhow::Result<(Connection, EventQueue<Desktop>, Desktop)> {
         layer_shell,
         fractional,
         viewporter,
-        toplevels,
+        handles: std::collections::HashMap::new(),
+        closing: ClosingWindows::default(),
+        _toplevel_list: toplevel_list,
         overlap_notify,
         toplevel_info,
         window_info: std::collections::HashMap::new(),
@@ -328,6 +339,7 @@ impl Desktop {
             self.drop_shown(sh);
             self.screens[i].tracker.clear();
             self.screens[i].coverage_dirty = true;
+            self.screen_stopped_reporting(name);
         }
     }
 
@@ -470,12 +482,50 @@ impl Desktop {
         let Some(info) = self.toplevel_info.clone() else {
             return;
         };
-        for handle in self.toplevels.toplevels().to_vec() {
-            let id = handle.id().protocol_id();
-            if !self.window_info.contains_key(&id) {
-                let obj = info.get_cosmic_toplevel(&handle, &self.qh, id);
-                self.window_info.insert(id, obj);
+        let new: Vec<(u32, ExtForeignToplevelHandleV1)> = self
+            .handles
+            .iter()
+            .filter(|(id, _)| !self.closing.is_closing(**id) && !self.window_info.contains_key(*id))
+            .map(|(id, h)| (*id, h.clone()))
+            .collect();
+        for (id, handle) in new {
+            let obj = info.get_cosmic_toplevel(&handle, &self.qh, id);
+            self.window_info.insert(id, obj);
+        }
+    }
+
+    fn window_closed(&mut self, id: u32) {
+        let mut on = Vec::new();
+        for s in &mut self.screens {
+            // A tracker is cleared whenever its screen's report object
+            // goes, so this names only screens still reporting.
+            if s.tracker.has_toplevel(id) {
+                on.push(s.name.clone());
             }
+            s.tracker.toplevel_closed(id);
+            s.coverage_dirty = true;
+        }
+        if let Some(obj) = self.window_info.remove(&id) {
+            obj.destroy();
+        }
+        self.windows.closed(id);
+        self.windows_dirty = true;
+        if self.closing.closed(id, on) {
+            self.release_handle(id);
+        }
+    }
+
+    fn release_handle(&mut self, id: u32) {
+        if let Some(h) = self.handles.remove(&id) {
+            h.destroy();
+        }
+    }
+
+    /// A screen's report object went: events still on their way to it are
+    /// dropped unread, so the closed windows waiting only on it can go.
+    fn screen_stopped_reporting(&mut self, name: &str) {
+        for id in self.closing.screen_done(name) {
+            self.release_handle(id);
         }
     }
 
@@ -699,6 +749,7 @@ impl OutputHandler for Desktop {
             }
             self.windows.screen_removed(&s.name);
             self.windows_dirty = true;
+            self.screen_stopped_reporting(&s.name);
             self.events.push(DesktopEvent::ScreenRemoved(s.name));
         }
     }
@@ -715,6 +766,7 @@ impl LayerShellHandler for Desktop {
             self.screens[i].tracker.clear();
             self.screens[i].coverage = 0.0;
             self.screens[i].coverage_dirty = false;
+            self.screen_stopped_reporting(&name);
             self.events.push(DesktopEvent::SurfaceClosed(name));
         }
     }
@@ -777,6 +829,7 @@ impl Dispatch<ZcosmicOverlapNotificationV1, String> for Desktop {
         let Some(i) = state.index(name) else {
             return;
         };
+        let mut release = None;
         let t = &mut state.screens[i].tracker;
         use zcosmic_overlap_notification_v1::Event as E;
         match event {
@@ -786,16 +839,27 @@ impl Dispatch<ZcosmicOverlapNotificationV1, String> for Desktop {
                 y,
                 width,
                 height,
-            } => t.toplevel_enter(
-                toplevel.id().protocol_id(),
-                Rect {
-                    x,
-                    y,
-                    w: width,
-                    h: height,
-                },
-            ),
-            E::ToplevelLeave { toplevel } => t.toplevel_leave(toplevel.id().protocol_id()),
+            } => {
+                let id = toplevel.id().protocol_id();
+                if !state.closing.is_closing(id) {
+                    t.toplevel_enter(
+                        id,
+                        Rect {
+                            x,
+                            y,
+                            w: width,
+                            h: height,
+                        },
+                    );
+                }
+            }
+            E::ToplevelLeave { toplevel } => {
+                let id = toplevel.id().protocol_id();
+                t.toplevel_leave(id);
+                if state.closing.left(id, name) {
+                    release = Some(id);
+                }
+            }
             E::LayerEnter {
                 identifier,
                 layer,
@@ -823,47 +887,44 @@ impl Dispatch<ZcosmicOverlapNotificationV1, String> for Desktop {
             E::LayerLeave { identifier } => t.layer_leave(&identifier),
         }
         state.screens[i].coverage_dirty = true;
+        if let Some(id) = release {
+            state.release_handle(id);
+        }
     }
 }
 
-impl ForeignToplevelListHandler for Desktop {
-    fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelList {
-        &mut self.toplevels
-    }
-
-    fn new_toplevel(
-        &mut self,
+impl Dispatch<ExtForeignToplevelListV1, ()> for Desktop {
+    fn event(
+        state: &mut Self,
+        _: &ExtForeignToplevelListV1,
+        event: ext_foreign_toplevel_list_v1::Event,
+        _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: ExtForeignToplevelHandleV1,
     ) {
-        self.follow_windows();
-    }
-
-    fn update_toplevel(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: ExtForeignToplevelHandleV1,
-    ) {
-    }
-
-    fn toplevel_closed(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        handle: ExtForeignToplevelHandleV1,
-    ) {
-        let id = handle.id().protocol_id();
-        for s in &mut self.screens {
-            s.tracker.toplevel_closed(id);
-            s.coverage_dirty = true;
+        if let ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } = event {
+            state.handles.insert(toplevel.id().protocol_id(), toplevel);
+            state.follow_windows();
         }
-        if let Some(obj) = self.window_info.remove(&id) {
-            obj.destroy();
+    }
+
+    wayland_client::event_created_child!(Desktop, ExtForeignToplevelListV1, [
+        ext_foreign_toplevel_list_v1::EVT_TOPLEVEL_OPCODE => (ExtForeignToplevelHandleV1, ())
+    ]);
+}
+
+impl Dispatch<ExtForeignToplevelHandleV1, ()> for Desktop {
+    fn event(
+        state: &mut Self,
+        handle: &ExtForeignToplevelHandleV1,
+        event: ext_foreign_toplevel_handle_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let ext_foreign_toplevel_handle_v1::Event::Closed = event {
+            state.window_closed(handle.id().protocol_id());
         }
-        self.windows.closed(id);
-        self.windows_dirty = true;
     }
 }
 
@@ -932,7 +993,6 @@ delegate_compositor!(Desktop);
 delegate_output!(Desktop);
 delegate_layer!(Desktop);
 delegate_registry!(Desktop);
-delegate_foreign_toplevel_list!(Desktop);
 
 impl ProvidesRegistryState for Desktop {
     fn registry(&mut self) -> &mut RegistryState {

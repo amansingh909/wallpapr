@@ -290,3 +290,17 @@ fn particle_speed_setting() {
     write(&path, "particle_speed = 100\n");
     assert_eq!(Config::load(&path, dir.path()).0.particle_speed, 4.0);
 }
+
+#[test]
+fn particle_size_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cfg, _) = Config::load(&dir.path().join("none.toml"), dir.path());
+    assert_eq!(cfg.particle_size, 1.0);
+    let path = dir.path().join("config.toml");
+    write(&path, "particle_size = 0.6\n");
+    assert_eq!(Config::load(&path, dir.path()).0.particle_size, 0.6);
+    write(&path, "particle_size = 0\n");
+    assert_eq!(Config::load(&path, dir.path()).0.particle_size, 0.1);
+    write(&path, "particle_size = 9\n");
+    assert_eq!(Config::load(&path, dir.path()).0.particle_size, 4.0);
+}

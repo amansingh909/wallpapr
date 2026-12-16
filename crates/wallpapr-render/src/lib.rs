@@ -63,6 +63,8 @@ pub struct LoadOptions {
     pub max_particles: Option<u32>,
     /// How fast particle time runs: 1.0 is the scene's own speed.
     pub particle_speed: f32,
+    /// How wide particles are drawn: 1.0 is the scene's own size.
+    pub particle_size: f32,
 }
 
 impl Default for LoadOptions {
@@ -70,6 +72,7 @@ impl Default for LoadOptions {
         LoadOptions {
             max_particles: None,
             particle_speed: 1.0,
+            particle_size: 1.0,
         }
     }
 }

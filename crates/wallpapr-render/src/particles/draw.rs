@@ -38,6 +38,8 @@ pub struct Particles {
     /// frame height over width.
     render_var1: [f32; 4],
     refract: bool,
+    /// Multiplies every particle's drawn width (the owner's setting).
+    size_scale: f32,
 }
 
 fn compile(
@@ -138,7 +140,13 @@ impl Particles {
             render_var0: trail.unwrap_or([0.0; 4]),
             render_var1,
             refract,
+            size_scale: 1.0,
         })
+    }
+
+    /// Draws every particle this many times its normal width.
+    pub fn set_size_scale(&mut self, scale: f32) {
+        self.size_scale = scale.max(0.0);
     }
 
     /// The system's placement in the scene.
@@ -172,7 +180,12 @@ impl Particles {
         frame_size: (u32, u32),
         props: &UserProperties,
     ) {
-        build(&self.sys, &mut self.verts, &mut self.indices);
+        build(
+            &self.sys,
+            &mut self.verts,
+            &mut self.indices,
+            self.size_scale,
+        );
         if self.indices.is_empty() {
             return;
         }

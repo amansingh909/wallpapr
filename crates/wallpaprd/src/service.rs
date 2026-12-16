@@ -104,6 +104,7 @@ impl Service {
         LoadOptions {
             max_particles: self.profile().max_particles,
             particle_speed: self.config.particle_speed,
+            particle_size: self.config.particle_size,
         }
     }
 

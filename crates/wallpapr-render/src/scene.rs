@@ -176,6 +176,7 @@ impl SceneRenderer {
                         match loaded {
                             Ok((mut sys, skipped)) => {
                                 sys.set_world(load_worlds[i]);
+                                sys.set_size_scale(opts.particle_size);
                                 diagnostics.skipped.extend(skipped);
                                 systems.push((i, sys));
                             }

@@ -63,6 +63,7 @@ struct RawConfig {
     fps: u32,
     gpu: GpuChoice,
     particle_speed: f32,
+    particle_size: f32,
     pause: PauseRules,
     battery: BatteryProfile,
 }
@@ -75,6 +76,7 @@ impl Default for RawConfig {
             fps: 30,
             gpu: GpuChoice::Auto,
             particle_speed: 1.0,
+            particle_size: 1.0,
             pause: PauseRules::default(),
             battery: BatteryProfile::default(),
         }
@@ -92,6 +94,8 @@ pub struct Config {
     pub gpu: GpuChoice,
     /// How fast particles move: 1.0 is each scene's own speed.
     pub particle_speed: f32,
+    /// How big particles are drawn: 1.0 is each scene's own size.
+    pub particle_size: f32,
     pub pause: PauseRules,
     pub battery: BatteryProfile,
 }
@@ -127,6 +131,7 @@ impl Config {
             fps: raw.fps.clamp(1, 144),
             gpu: raw.gpu,
             particle_speed: raw.particle_speed.clamp(0.05, 4.0),
+            particle_size: raw.particle_size.clamp(0.1, 4.0),
             pause,
             battery,
         }

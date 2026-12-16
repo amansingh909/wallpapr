@@ -31,7 +31,13 @@ pub const DRAWN_WIDTH: f32 = 0.5;
 const CORNERS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
 /// Fills `out` and `indices` (both cleared first) for every live particle.
-pub fn build(sys: &ParticleSystem, out: &mut Vec<ParticleVertex>, indices: &mut Vec<u32>) {
+/// `size_scale` multiplies every particle's drawn width.
+pub fn build(
+    sys: &ParticleSystem,
+    out: &mut Vec<ParticleVertex>,
+    indices: &mut Vec<u32>,
+    size_scale: f32,
+) {
     out.clear();
     indices.clear();
     for i in 0..sys.active_count() {
@@ -45,7 +51,7 @@ pub fn build(sys: &ParticleSystem, out: &mut Vec<ParticleVertex>, indices: &mut 
         for [u, w] in CORNERS {
             out.push(ParticleVertex {
                 position: p.to_array(),
-                tex: [u, w, r.z, sys.size[i] * DRAWN_WIDTH],
+                tex: [u, w, r.z, sys.size[i] * DRAWN_WIDTH * size_scale],
                 color: [c.x, c.y, c.z, sys.alpha[i]],
                 c1: [v.x, v.y, v.z, life],
                 c2: [r.x, r.y],
@@ -86,7 +92,7 @@ mod tests {
         let s = one_particle();
         assert_eq!(s.active_count(), 1);
         let (mut v, mut i) = (Vec::new(), Vec::new());
-        build(&s, &mut v, &mut i);
+        build(&s, &mut v, &mut i, 1.0);
         assert_eq!(v.len(), 4);
         assert_eq!(i, vec![0, 1, 2, 0, 2, 3]);
         let life = s.age[0] / s.lifetime[0];
@@ -108,11 +114,20 @@ mod tests {
     fn buffers_are_reused() {
         let s = one_particle();
         let (mut v, mut i) = (Vec::new(), Vec::new());
-        build(&s, &mut v, &mut i);
+        build(&s, &mut v, &mut i, 1.0);
         let (cv, ci) = (v.capacity(), i.capacity());
-        build(&s, &mut v, &mut i);
+        build(&s, &mut v, &mut i, 1.0);
         assert_eq!(v.len(), 4);
         assert_eq!((v.capacity(), i.capacity()), (cv, ci));
+    }
+
+    #[test]
+    fn size_scale_shrinks_drawn_width() {
+        let s = one_particle();
+        let (mut v, mut i) = (Vec::new(), Vec::new());
+        build(&s, &mut v, &mut i, 0.5);
+        // Size 40, drawn half as wide, at half scale.
+        assert_eq!(v[0].tex[3], 10.0);
     }
 
     #[test]

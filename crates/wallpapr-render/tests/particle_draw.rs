@@ -225,3 +225,29 @@ fn sprite_sheet_frame_size_in_uv() {
     let v = sprite_render_var(&t.frames, t.image_size, (1.0, 1.0));
     assert_eq!(v, [0.125, 0.125, 64.0, 1.0]);
 }
+
+#[test]
+fn size_scale_shrinks_footprint() {
+    require!(assets());
+    let gl = require!(context());
+    let dir = tempfile::tempdir().unwrap();
+    folder(
+        dir.path(),
+        &material("genericparticle", "", "util/white", "translucent"),
+    );
+    let mut p = load(
+        &gl,
+        dir.path(),
+        &one(100.0, r#"{"name":"sprite"}"#, "0 0 0"),
+    )
+    .unwrap();
+    p.set_size_scale(0.5);
+    let img = draw(&gl, &mut p, 400, 2);
+    let (w, h) = lit_box(&img);
+    // Size 100 draws 50 wide; at half scale 25.
+    assert!(
+        (22..=28).contains(&w) && (22..=28).contains(&h),
+        "lit area {w}x{h}"
+    );
+    p.destroy(gl.gl());
+}

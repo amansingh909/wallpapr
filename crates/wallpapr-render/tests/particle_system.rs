@@ -209,3 +209,25 @@ fn long_delta_is_capped() {
         "moved {moved} in one long step"
     );
 }
+
+#[test]
+fn absurd_maxcount_is_capped() {
+    use wallpapr_render::particles::system::MAX_PARTICLES_PER_SYSTEM;
+    let json = r#"{
+        "material": "materials/x.json",
+        "maxcount": 4000000000,
+        "emitter": [{"name": "sphererandom", "rate": 10, "distancemax": 0}],
+        "renderer": [{"name": "sprite"}]
+    }"#;
+    let huge = ResolvedInstanceOverride {
+        count: 1.0e9,
+        ..ResolvedInstanceOverride::default()
+    };
+    let s = ParticleSystem::with_seed(def(json), huge, usize::MAX, 1);
+    assert!(
+        s.capacity() <= MAX_PARTICLES_PER_SYSTEM,
+        "capacity {}",
+        s.capacity()
+    );
+    assert!(s.pos.len() <= MAX_PARTICLES_PER_SYSTEM);
+}

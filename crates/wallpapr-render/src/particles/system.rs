@@ -18,6 +18,9 @@ pub const PREWARM_DT: f32 = 1.0 / 30.0;
 pub const MAX_PREWARM_STEPS: usize = 240;
 /// Maximum delta time accepted by a single `update()` step to prevent physics blowups.
 pub const MAX_STEP_DT: f32 = 0.1;
+
+/// The most particles one system may hold, whatever its file asks for.
+pub const MAX_PARTICLES_PER_SYSTEM: usize = 50_000;
 /// Particle system flag bit: perspective Z-foreshortening (`flags & 4`, e.g. `snowperspective`).
 pub const PARTICLE_FLAG_PERSPECTIVE: u32 = 1 << 2;
 /// Control point flag bit: lock control point position to mouse/pointer.
@@ -369,11 +372,14 @@ impl ParticleSystem {
     ) -> Self {
         let count_mult = sanitize_non_neg(overrides.count, 1.0);
         let raw_cap = ((def.max_count as f32) * count_mult).round().max(0.0);
+        // Wallpaper files are untrusted: whatever maxcount and the count
+        // override say, one system never reserves more than the hard cap.
         let cap = if raw_cap.is_finite() {
             (raw_cap as usize).min(max_budget)
         } else {
             max_budget
-        };
+        }
+        .min(MAX_PARTICLES_PER_SYSTEM);
 
         let mut cp_offsets = [Vec3::ZERO; 8];
         let mut cp_lock_pointer = [false; 8];

@@ -14,16 +14,53 @@ Wallpapr reads at run time.
 ## Status
 
 Early work. Scene wallpapers with image layers, effects and particles play
-behind the desktop on every screen. Text, scripts, sound and parallax come
-next; videos, GIFs, images and shader wallpapers after that.
+behind the desktop on every screen, and the Wallpapr app picks wallpapers
+and changes settings. Text, scripts, sound and parallax come next; videos,
+GIFs, images and shader wallpapers after that.
 
 ## Running
 
-Install the service and the command:
+Wallpapr has three parts: `wallpaprd`, the background service that draws
+the wallpapers; `wallpapr-app`, the window for picking wallpapers and
+changing settings; and `wallpapr`, the command line. Install all three and
+the app's menu entry:
 
 ```
 cargo install --path crates/wallpaprd
 cargo install --path crates/wallpapr-cli
+cargo install --path crates/wallpapr-app
+mkdir -p ~/.local/share/applications
+cp dist/io.github.amansingh909.Wallpapr.desktop ~/.local/share/applications/
+```
+
+`cargo install` puts them in `~/.cargo/bin`, which needs to be on the
+desktop session's `PATH` for the menu entry to start the app.
+
+### The app
+
+Open Wallpapr from the app list. It starts the background service when it
+is not running; closing the window leaves the wallpapers playing.
+
+- **Wallpapers** shows your library as a grid. Pick one to see it larger,
+  choose the screens to show it on, set its own particle speed and size if
+  you like, and press Apply. Wallpapers that cannot play yet are dimmed,
+  with the reason in their tooltip.
+- **Settings** has what happens when a window is fullscreen or maximized,
+  when windows cover a screen, when another app is focused on a screen,
+  and on the screen you are not using (keep running, pause, or stop, which
+  unloads the wallpaper and shows the desktop's own background). It also
+  has the battery rules, frame rate, resolution, particles, the Wallpaper
+  Engine assets folder, your wallpaper folders, the graphics card, and
+  starting Wallpapr when you log in. Changes apply right away.
+
+The settings live in `~/.config/wallpapr/config.toml`; see
+`dist/config.example.toml` for every setting and its default.
+
+### Without the app
+
+To run the service on its own, install the user service and a settings file:
+
+```
 mkdir -p ~/.config/systemd/user ~/.config/wallpapr
 cp dist/wallpaprd.service ~/.config/systemd/user/
 cp dist/config.example.toml ~/.config/wallpapr/config.toml
@@ -45,11 +82,12 @@ Commands:
 - `wallpapr pause`, `wallpapr resume`, `wallpapr clear [--screen NAME]`,
   `wallpapr reload`, `wallpapr snapshot <SCREEN> <file.png>`, `wallpapr quit`.
 
-A screen pauses by itself when windows hide nearly all of it (on COSMIC),
-and wallpapers run at a lower frame rate and resolution on battery. Wallpapr
-draws on the background layer above COSMIC's own background; when wallpaprd
-stops or a screen is cleared, COSMIC's background shows again. Logs go to
-the journal: `journalctl --user -u wallpaprd`.
+By default a screen pauses when a window on it is fullscreen or maximized
+or windows hide nearly all of it (on COSMIC), and wallpapers run at a lower
+frame rate and resolution on battery. Wallpapr draws on the background
+layer above COSMIC's own background; when wallpaprd stops or a screen is
+cleared, COSMIC's background shows again. Logs go to the journal:
+`journalctl --user -u wallpaprd`.
 
 ## Building
 
@@ -57,7 +95,8 @@ the journal: `journalctl --user -u wallpaprd`.
 cargo build --release
 ```
 
-Needs Rust 1.85 or newer and an OpenGL ES 3 capable GPU with EGL.
+Needs Rust 1.88 or newer, an OpenGL ES 3 capable GPU with EGL, and for the
+app GTK 4.14 or newer (`libgtk-4-dev` on Debian and Ubuntu based systems).
 
 ## Test data
 

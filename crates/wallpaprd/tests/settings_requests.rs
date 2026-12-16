@@ -200,3 +200,12 @@ fn stopped_screen_restarts_after_settling() {
         set(&[])
     );
 }
+
+#[test]
+fn example_config_is_the_defaults() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/config.example.toml");
+    let dir = tempfile::tempdir().unwrap();
+    let (s, err) = wallpaprd::config::load(&example, dir.path());
+    assert_eq!(err, None);
+    assert_eq!(s, Settings::default());
+}

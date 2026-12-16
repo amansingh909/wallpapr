@@ -1,5 +1,6 @@
 # Wallpapr settings: ~/.config/wallpapr/config.toml
-# Run `wallpapr reload` after editing.
+# The app's Settings page edits this file. After editing it by hand, run
+# `wallpapr reload`. Every value below is the default.
 
 # Wallpaper Engine's assets folder. Without it Wallpapr looks in the usual
 # Steam install folders.
@@ -8,22 +9,44 @@
 # Folders of wallpapers. ~/.local/share/wallpapr/library is always included.
 library = []
 
-# Frames per second while on AC.
+# Frame rate limit.
 fps = 30
+# Scenes render at this fraction of the screen size.
+render_scale = 1.0
+# Particles (rain, smoke, sparks) on or off.
+particles = true
+# Default particle speed and size; 1.0 is each scene's own. A wallpaper can
+# have its own values (set in the app).
+particle_speed = 1.0
+particle_size = 1.0
 
-# "auto" renders on the GPU the desktop uses; "nvidia" also allows the
-# NVIDIA driver.
-gpu = "auto"
+# "integrated" renders on the GPU the desktop uses; "nvidia" also lets the
+# NVIDIA driver load. Applies when wallpaprd starts.
+gpu = "integrated"
 
-[pause]
-# Pause a screen when windows hide at least covered_fraction of it.
-covered = true
+# What a screen does when something covers it: "run", "pause" or "stop".
+# Stop unloads the wallpaper and shows the desktop's own background.
+fullscreen = "pause"
+maximized = "pause"
+# Windows hide at least covered_fraction of the screen.
+covered = "pause"
 covered_fraction = 0.95
-# Pause on battery below this percent; 0 never pauses.
-battery_below = 0
+# Another app is focused on that screen.
+focused = "run"
+# The focused window is on another screen.
+unused_screen = "run"
 
-[battery]
+# On battery: "run", "saver", "pause" or "stop".
+on_battery = "saver"
+# Pause on battery below this percent; 0 never pauses.
+battery_below = 20
+
+# Start wallpaprd when you log in. The app's switch also installs and
+# enables the user service.
+start_at_login = false
+
+# What the battery saver does.
+[saver]
 fps = 15
-# Scenes render at this fraction of the screen size on battery.
 render_scale = 0.75
 max_particles = 1000

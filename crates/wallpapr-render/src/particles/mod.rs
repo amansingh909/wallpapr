@@ -2,7 +2,9 @@
 
 pub mod draw;
 pub mod json;
+pub mod noise;
 pub mod sim;
+pub mod system;
 
 use std::collections::HashMap;
 

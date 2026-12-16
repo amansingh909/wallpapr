@@ -32,7 +32,7 @@ impl Default for BoxRandomEmitter {
     fn default() -> Self {
         Self {
             id: 0,
-            rate: 15.0, // default from anima we_particle.rs
+            rate: 5.0, // kabe's default; Wallpaper Engine's own files do not settle it
             instantaneous: 0,
             origin: Vec3::ZERO,
             directions: Vec3::ONE,
@@ -72,7 +72,7 @@ impl Default for SphereRandomEmitter {
     fn default() -> Self {
         Self {
             id: 0,
-            rate: 15.0, // default from anima we_particle.rs
+            rate: 5.0, // kabe's default; Wallpaper Engine's own files do not settle it
             instantaneous: 0,
             origin: Vec3::ZERO,
             directions: Vec3::ONE,
@@ -520,7 +520,7 @@ fn parse_emitter(v: &Value) -> Option<ParticleEmitter> {
     match name.to_ascii_lowercase().as_str() {
         "boxrandom" => Some(ParticleEmitter::BoxRandom(BoxRandomEmitter {
             id: get_i32(obj, "id", 0),
-            rate: get_f32(obj, "rate", 15.0), // default from anima we_particle.rs
+            rate: get_f32(obj, "rate", 5.0), // kabe's default; Wallpaper Engine's own files do not settle it
             instantaneous: get_u32(obj, "instantaneous", 0),
             origin: get_vec3(obj, "origin", Vec3::ZERO),
             directions: get_vec3(obj, "directions", Vec3::ONE),
@@ -535,7 +535,7 @@ fn parse_emitter(v: &Value) -> Option<ParticleEmitter> {
         })),
         "sphererandom" => Some(ParticleEmitter::SphereRandom(SphereRandomEmitter {
             id: get_i32(obj, "id", 0),
-            rate: get_f32(obj, "rate", 15.0), // default from anima we_particle.rs
+            rate: get_f32(obj, "rate", 5.0), // kabe's default; Wallpaper Engine's own files do not settle it
             instantaneous: get_u32(obj, "instantaneous", 0),
             origin: get_vec3(obj, "origin", Vec3::ZERO),
             directions: get_vec3(obj, "directions", Vec3::ONE),

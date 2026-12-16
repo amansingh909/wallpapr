@@ -116,7 +116,7 @@ fn unknown_operator_kept() {
 }
 
 #[test]
-fn anima_defaults_apply() {
+fn missing_fields_get_defaults() {
     let def = ParticleDef::parse(
         br#"{"material":"m.json","emitter":[{"name":"sphererandom","speedmin":5}],
              "initializer":[{"name":"lifetimerandom"},{"name":"sizerandom"},{"name":"alpharandom"},
@@ -129,7 +129,8 @@ fn anima_defaults_apply() {
     let ParticleEmitter::SphereRandom(e) = &def.emitters[0] else {
         panic!()
     };
-    assert_eq!((e.rate, e.speedmin, e.speedmax), (15.0, 5.0, 5.0));
+    // An emitter without a rate emits 5 per second (kabe's default).
+    assert_eq!((e.rate, e.speedmin, e.speedmax), (5.0, 5.0, 5.0));
     use wallpapr_formats::particle::ParticleInitializer as I;
     assert!(matches!(
         def.initializers[0],

@@ -19,6 +19,8 @@ Files taken:
 - crates/wpe-formats/src/scene.rs -> crates/wallpapr-formats/src/value.rs and scene.rs
 - crates/wpe-formats/src/material.rs -> crates/wallpapr-formats/src/material.rs
 - crates/wpe-formats/src/particle.rs -> crates/wallpapr-formats/src/particle.rs
+- crates/wpe-particles/src/sim.rs -> crates/wallpapr-render/src/particles/system.rs
+- crates/wpe-particles/src/noise.rs -> crates/wallpapr-render/src/particles/noise.rs
 
 ```
 MIT License

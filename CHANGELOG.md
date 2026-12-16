@@ -10,7 +10,7 @@ The first release.
 
 ### Added
 
-- Plays Wallpaper Engine scene wallpapers on the COSMIC desktop: image layers, shader effects, particles, parallax and camera shake. Sound, text layers, scripts and 3D scenes are not supported yet.
+- Plays Wallpaper Engine scene wallpapers on the COSMIC desktop: image layers, shader effects and particles. Sound, text layers, scripts, mouse parallax and 3D scenes are not supported yet.
 - Draws each screen at its own size on the built-in graphics, and keeps a separate NVIDIA card asleep unless told otherwise.
 - Rules for each screen: keep running, pause or stop when a window is fullscreen or maximized, when windows hide most of the screen, when another app is focused there, and on the screen you are not using.
 - Battery rules: keep running, battery saver, pause or stop on battery, and a charge level to pause below.
@@ -18,7 +18,7 @@ The first release.
 - An icon in the top panel to pause or resume, see what each screen plays, open the app or stop Wallpapr.
 - The `wallpapr` command: status, set, clear, pause, resume, list, reload, snapshot and quit.
 - Finds Steam Workshop wallpapers and Wallpaper Engine's sample scenes by itself.
-- A `.deb` package, a download for any distribution with an install script, and manual pages.
+- A `.deb` package, a download for other distributions with an install script, and manual pages.
 
 [Unreleased]: https://github.com/amansingh909/wallpapr/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/amansingh909/wallpapr/releases/tag/v0.1.0

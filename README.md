@@ -19,8 +19,8 @@ It is written in Rust and built to stay out of the way. A scene playing on a 108
 
 ## What it does
 
-- **Plays Wallpaper Engine scenes**: image layers, shader effects, particles (rain, smoke, sparks, fog), parallax and camera shake.
-- **Pauses when nobody can see it.** Each screen pauses on its own when a window is fullscreen or maximized, when windows hide most of it, or when you are working on another screen. Each rule can also be set to keep running, or to stop and free the memory.
+- **Plays Wallpaper Engine scenes**: image layers, shader effects and particles (rain, smoke, sparks, fog).
+- **Pauses when nobody can see it.** Each screen pauses on its own when a window is fullscreen or maximized, or when windows hide most of it. It can also pause the screen you are not working on. Each rule can be set to keep running, pause, or stop and free the memory.
 - **Goes easy on your battery.** On battery it switches to a saver mode (lower frame rate, resolution and particle count), or pauses, or stops: your choice. It can also pause below a charge level you pick.
 - **Draws each screen at its own size**, on the built-in graphics. It never wakes a separate NVIDIA card unless you ask it to.
 - **A small app** to browse your wallpapers, play one on all screens or just one, tune particle speed and size per wallpaper, and change every setting.
@@ -42,6 +42,7 @@ It is written in Rust and built to stay out of the way. A scene playing on a 108
 | Scene sound and music | Not yet. The scene plays silently. |
 | Text layers (clocks and the like) and scene scripts | Not yet. Text layers are left out, and values a script drives keep their starting value. |
 | Particles that spawn other particles | Not yet. Those parts are left out. |
+| Mouse parallax and camera movement | Not yet. Those scenes hold still. |
 | 3D scenes (models, skyboxes) | Not yet. Scenes built mostly from 3D models do not load. |
 | Video, web and application wallpapers | Not yet. Application wallpapers are Windows programs, so they never will. |
 
@@ -63,9 +64,9 @@ Download the `.deb` from the [latest release](https://github.com/amansingh909/wa
 sudo apt install ./wallpapr_0.1.0-1_amd64.deb
 ```
 
-### Any distribution
+### Other distributions
 
-Download `wallpapr-0.1.0-x86_64-linux.tar.gz` from the [latest release](https://github.com/amansingh909/wallpapr/releases/latest), then:
+The download needs glibc 2.39 and GTK 4.14 or newer, as in Ubuntu 24.04 and its relatives. Download `wallpapr-0.1.0-x86_64-linux.tar.gz` from the [latest release](https://github.com/amansingh909/wallpapr/releases/latest), then:
 
 ```sh
 tar xf wallpapr-0.1.0-x86_64-linux.tar.gz
@@ -89,6 +90,10 @@ cargo build --release
 ```
 
 Every download has a `SHA256SUMS` file next to it on the release page.
+
+### Uninstall
+
+Turn off **Start Wallpapr when you log in** in Settings first. Then remove the package with `sudo apt remove wallpapr`, or run `./uninstall.sh` from the download (with the same `--prefix` you installed with). Your settings stay in `~/.config/wallpapr`.
 
 ## First run
 

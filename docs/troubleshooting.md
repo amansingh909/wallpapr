@@ -29,7 +29,7 @@ Hover over it to see why. Video, web and application wallpapers, and full 3D sce
 
 ### A wallpaper plays, but parts are missing or look wrong
 
-Sound, text layers, scripts, particles that spawn other particles and 3D layers are not supported yet, so a scene that uses them plays without those parts. If something else looks wrong, please [open a "Wallpaper plays wrong" issue](https://github.com/amansingh909/wallpapr/issues/new/choose) with the wallpaper's Workshop link and a screenshot.
+Sound, text layers, scripts, particles that spawn other particles, mouse parallax and 3D layers are not supported yet, so a scene that uses them plays without those parts. If something else looks wrong, please [open a "Wallpaper plays wrong" issue](https://github.com/amansingh909/wallpapr/issues/new/choose) with the wallpaper's Workshop link and a screenshot.
 
 ### The wallpaper stops moving
 
@@ -63,7 +63,7 @@ Please include:
 
 - the output of `wallpapr status`
 - the version, from `wallpapr --version`
-- your desktop and graphics, for example "Pop!_OS 24.04, COSMIC, Intel UHD 630"
+- your desktop and graphics, for example "Pop!_OS 24.04, COSMIC, Intel Iris Xe"
 - for a wallpaper problem, its Workshop link
 - the relevant part of the log
 

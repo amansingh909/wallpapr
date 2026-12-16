@@ -8,7 +8,7 @@ Releases are built by GitHub Actions from a version tag. The workflow makes a dr
    - `dist/io.github.amansingh909.Wallpapr.metainfo.xml`: add a `<release version="X.Y.Z" date="YYYY-MM-DD">` entry at the top of `<releases>`.
    - `dist/deb/changelog`: add an entry for `X.Y.Z-1` at the top.
    - `dist/man/*.1`: the `Wallpapr X.Y.Z` in each `.TH` line.
-3. **Check it locally:** `cargo test --workspace`, `scripts/build-deb.sh`, `lintian target/debian/*.deb`, and `scripts/make-tarball.sh`.
+3. **Check it locally:** `cargo test --workspace`, `scripts/build-deb.sh`, `lintian target/debian/*.deb`, and `scripts/make-tarball.sh`. Run `cargo run -p wallpapr-verify --release -- batch` over the 19 test scenes and update the counts under "What plays today" in the README.
 4. **Commit, tag and push:**
 
    ```sh

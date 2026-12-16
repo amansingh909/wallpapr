@@ -20,7 +20,7 @@ The app and the command line send one JSON request per connection over a Unix so
 |---|---|
 | `wallpapr-formats` | Reads Wallpaper Engine's files: `project.json`, `scene.pkg` archives, `scene.json`, models, materials, effects, particle systems and `.tex` textures. A small virtual file system looks in the wallpaper first, then the assets folder. |
 | `wallpapr-shader` | Translates Wallpaper Engine's shaders (an HLSL-flavored GLSL with `#include`s and combos) to GLSL ES 3.00. |
-| `wallpapr-render` | Draws scenes offscreen with OpenGL ES 3 through EGL: image layers, effect passes, particles, cameras and parallax. Also picks the GPU (built-in graphics first) and presents frames to a window. |
+| `wallpapr-render` | Draws scenes offscreen with OpenGL ES 3 through EGL: image layers, effect passes and particles, fitted to the scene's camera. Also picks the GPU (built-in graphics first) and presents frames to a window. |
 | `wallpapr-wayland` | The desktop side: a background layer surface per screen with an EGL window, frame pacing, fractional scaling, and COSMIC's reports of which windows overlap a surface and which are fullscreen, maximized or focused. |
 | `wallpapr-ipc` | The socket messages and the `Settings` type, shared by all three programs. |
 | `wallpaprd` | The service: settings and state files, the library, the pause and stop rules, power, scheduling frames, the loaded scenes, and the tray. |

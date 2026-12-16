@@ -20,7 +20,7 @@
     <p>It is built to stay light and out of the way:</p>
     <ul>
       <li>Pauses a screen when windows cover it, when you work on another screen, or on battery, as you choose</li>
-      <li>Draws each screen at its own size on the built-in graphics and never wakes a separate graphics card</li>
+      <li>Draws each screen at its own size on the built-in graphics, and by default never wakes a separate graphics card</li>
       <li>A small window to browse your wallpapers and change settings, and an icon in the top panel</li>
     </ul>
     <p>

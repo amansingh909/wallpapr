@@ -42,7 +42,7 @@ body:
     id: system
     attributes:
       label: Desktop and graphics
-      placeholder: Pop!_OS 24.04, COSMIC, Intel UHD 630
+      placeholder: Pop!_OS 24.04, COSMIC, Intel Iris Xe
     validations:
       required: true
   - type: dropdown

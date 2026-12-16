@@ -5,17 +5,19 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  release:
-    name: Build and draft the release
+  build:
+    name: Build the downloads
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: System libraries
         run: |
           sudo apt-get update
@@ -28,20 +30,18 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           test "${GITHUB_REF_NAME#v}" = "$version"
-      - run: cargo install cargo-deb --locked
+      - run: cargo install cargo-deb --version 3.8.0 --locked
       - name: Debian package
         run: |
           scripts/build-deb.sh
           lintian --fail-on error target/debian/*.deb
-      - name: Download for any distribution
+      - name: Download for other distributions
         run: scripts/make-tarball.sh
-      - name: Checksums
+      - name: Checksums and release notes
         run: |
           mkdir -p out
           cp target/debian/*.deb target/dist/*.tar.gz out/
           (cd out && sha256sum * > SHA256SUMS)
-      - name: Release notes from the changelog
-        run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '
             $0 ~ "^## \\[" v "\\]" { on = 1; next }
@@ -49,9 +49,30 @@ jobs:
             on { print }
           ' CHANGELOG.md > notes.md
           test -s notes.md
+          mv notes.md out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    name: Draft the release
+    needs: build
+    runs-on: ubuntu-24.04
+    # Only this job can write, and it runs no project code.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          mv out/notes.md notes.md
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "Wallpapr ${GITHUB_REF_NAME#v}" --notes-file notes.md out/*

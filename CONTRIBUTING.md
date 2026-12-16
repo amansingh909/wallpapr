@@ -5,7 +5,7 @@ Thanks for helping. Reports of wallpapers that play wrong are as useful as code:
 ## Reporting
 
 - **A bug:** use the [bug report form](https://github.com/amansingh909/wallpapr/issues/new?template=bug_report.yml). It asks for `wallpapr status`, the version and your desktop.
-- **A wallpaper that plays wrong:** use the [wallpaper form](https://github.com/amansingh909/wallpapr/issues/new?template=wallpaper_problem.yml) with the wallpaper's Workshop link and a screenshot. Check [What plays today](README.md#what-plays-today) first; sound, text, scripts and 3D are known gaps.
+- **A wallpaper that plays wrong:** use the [wallpaper form](https://github.com/amansingh909/wallpapr/issues/new?template=wallpaper_problem.yml) with the wallpaper's Workshop link and a screenshot. Check [What plays today](README.md#what-plays-today) first; sound, text, scripts, mouse parallax and 3D are known gaps.
 - **An idea:** use the [feature form](https://github.com/amansingh909/wallpapr/issues/new?template=feature_request.yml).
 - **A security problem:** see [SECURITY.md](SECURITY.md); please do not open a public issue.
 

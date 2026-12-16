@@ -33,7 +33,7 @@ license-file = ["../../LICENSE", "0"]
 section = "x11"
 priority = "optional"
 changelog = "../../dist/deb/changelog"
-depends = "$auto, libgtk-4-1 (>= 4.14)"
+depends = "$auto, libgtk-4-1 (>= 4.14), libegl1"
 extended-description = """\
 Wallpapr plays animated scene wallpapers behind your windows on the COSMIC
 desktop. It reads the Wallpaper Engine scene files you already have. It

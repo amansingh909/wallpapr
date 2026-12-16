@@ -67,6 +67,8 @@ pub struct SceneRenderer {
     diagnostics: Diagnostics,
     scene_canvas: Option<Canvas>,
     frame_copy: Option<Canvas>,
+    /// The canvas size each effect layer used in the last frame.
+    effect_sizes: Vec<(u32, u32)>,
 }
 
 fn skip(diag: &mut Diagnostics, what: impl Into<String>, reason: impl Into<String>) {
@@ -254,11 +256,17 @@ impl SceneRenderer {
             diagnostics,
             scene_canvas: None,
             frame_copy: None,
+            effect_sizes: Vec::new(),
         })
     }
 
     pub fn diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
+    }
+
+    /// The canvas size each effect layer used in the last frame.
+    pub fn effect_canvas_sizes(&self) -> Vec<(u32, u32)> {
+        self.effect_sizes.clone()
     }
 
     /// The scene units the target shows.
@@ -314,6 +322,7 @@ impl SceneRenderer {
     /// canvas is reused by the next `draw`.
     pub fn draw(&mut self, gl: &glow::Context, frame: &Frame) -> anyhow::Result<Drawn> {
         let (w, h) = (frame.width.max(1), frame.height.max(1));
+        self.effect_sizes.clear();
         Self::canvas_for(&mut self.scene_canvas, &mut self.pool, gl, w, h)?;
         let scene_canvas = self.scene_canvas.as_ref().unwrap();
         scene_canvas.clear(gl, self.clear);
@@ -432,14 +441,17 @@ impl SceneRenderer {
                 effect_projection_inverse: Mat4::IDENTITY,
             };
             if self.layers[li].effects.is_some() {
-                // Effects run at the layer's own resolution on screen.
+                // Effects run at the layer's resolution on screen, but at no
+                // more than one pixel per scene unit: past that they only
+                // cost more without showing more detail.
                 let world = worlds[self.layers[li].object];
-                let ppw = w as f32 / visible.w.max(1.0);
+                let ppw = (w as f32 / visible.w.max(1.0)).min(1.0);
                 let size = self.layers[li].size;
                 let sx = world.x_axis.truncate().length().max(1e-6);
                 let sy = world.y_axis.truncate().length().max(1e-6);
                 let cw = (size.x * sx * ppw).ceil().clamp(1.0, 4096.0) as u32;
                 let ch = (size.y * sy * ppw).ceil().clamp(1.0, 4096.0) as u32;
+                self.effect_sizes.push((cw, ch));
                 let (layers, props, scene_canvas, composite, layer_quad, ortho) = (
                     &mut self.layers,
                     &self.props,

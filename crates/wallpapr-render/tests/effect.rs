@@ -125,3 +125,23 @@ fn gtr_effects_animate() {
     scene.destroy(gl.gl());
     target.destroy(gl.gl());
 }
+
+#[test]
+fn effect_canvases_capped() {
+    require!(assets());
+    let gl = require!(context());
+    let project = Project::load(&require!(wallpaper("gtr"))).unwrap();
+    let vfs = Vfs::new(&project, assets()).unwrap();
+    let mut scene = SceneRenderer::load(gl.gl(), &project, &vfs, &LoadOptions::default()).unwrap();
+    scene.draw(gl.gl(), &frame(0, 2560, 1440)).unwrap();
+    let sizes = scene.effect_canvas_sizes();
+    assert!(!sizes.is_empty(), "gtr has effect layers");
+    for (w, h) in &sizes {
+        assert!(
+            *w <= 2560 && *h <= 1080,
+            "effect canvas {w}x{h} is larger than the layer's 2560x1080 scene units"
+        );
+    }
+    assert_eq!(gl.error(), None);
+    scene.destroy(gl.gl());
+}

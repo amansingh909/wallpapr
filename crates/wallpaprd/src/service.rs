@@ -751,7 +751,6 @@ impl Service {
         }
     }
 
-    /// Hides every surface and frees the GL objects.
     /// The sender the top panel icon reports menu clicks through.
     pub fn set_tray_sender(&mut self, tx: calloop::channel::Sender<tray::Action>) {
         self.tray_tx = Some(tx);
@@ -767,6 +766,9 @@ impl Service {
             if let Some(t) = self.tray.take() {
                 t.stop();
             }
+            return;
+        }
+        if self.tray.is_none() && (self.tray_failed || self.tray_tx.is_none()) {
             return;
         }
         let model = tray::model(&self.status());
@@ -798,6 +800,7 @@ impl Service {
         }
     }
 
+    /// Hides every surface and frees the GL objects.
     pub fn shutdown(&mut self) {
         if let Some(t) = self.tray.take() {
             t.stop();

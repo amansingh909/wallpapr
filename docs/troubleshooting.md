@@ -45,7 +45,7 @@ Lower the frame rate or the render resolution in Settings, turn particles off, o
 
 ### The top panel icon is missing
 
-The icon needs COSMIC's status area applet in your panel, and the **Show an icon in the top panel** switch on in Settings. If you started Wallpapr before the panel was ready, quit and start it again.
+The icon needs COSMIC's status area applet in your panel, and the **Show an icon in the top panel** switch on in Settings. If the panel starts after Wallpapr, the icon appears as soon as the panel is ready.
 
 ### The app opens, but says the service is not running
 

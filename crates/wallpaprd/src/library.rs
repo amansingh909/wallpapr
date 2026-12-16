@@ -30,11 +30,7 @@ fn entry(dir: &Path) -> LibraryEntry {
                     (t.clone(), Some(format!("unknown wallpaper type: {t}")))
                 }
             };
-            let preview = p
-                .preview
-                .as_deref()
-                .map(|f| dir.join(f))
-                .filter(|f| f.is_file());
+            let preview = p.preview.as_deref().and_then(|f| inside(dir, f));
             LibraryEntry {
                 path: dir.to_path_buf(),
                 name,
@@ -70,10 +66,16 @@ pub fn library_folders(
     data_home: &Path,
     found: &[PathBuf],
 ) -> Vec<PathBuf> {
+    // Compared by where they really are, so a folder reached through a
+    // link (Steam's ~/.steam/steam, say) is not scanned twice.
+    let real = |p: &PathBuf| p.canonicalize().unwrap_or_else(|_| p.clone());
     let mut out = configured.to_vec();
+    let mut seen: Vec<PathBuf> = out.iter().map(real).collect();
     let own = data_home.join("wallpapr/library");
     for f in std::iter::once(&own).chain(found) {
-        if !out.contains(f) {
+        let r = real(f);
+        if !seen.contains(&r) {
+            seen.push(r);
             out.push(f.clone());
         }
     }
@@ -185,4 +187,22 @@ pub fn resolve(query: &str, entries: &[LibraryEntry]) -> Result<PathBuf, String>
             ))
         }
     }
+}
+
+/// `rel` under `dir`, when it names a file that really is inside `dir`:
+/// no absolute paths, no `..`, and no links that lead out. Wallpaper folders
+/// come from the internet, and the app opens what this returns.
+fn inside(dir: &Path, rel: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let rel = Path::new(rel);
+    if !rel
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return None;
+    }
+    let path = dir.join(rel);
+    let real = path.canonicalize().ok()?;
+    let root = dir.canonicalize().ok()?;
+    (real.starts_with(&root) && real.is_file()).then_some(path)
 }

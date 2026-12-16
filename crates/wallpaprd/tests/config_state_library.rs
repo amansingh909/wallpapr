@@ -395,3 +395,61 @@ fn found_folders_join_the_library_once() {
         vec![a, data.join("wallpapr/library"), b]
     );
 }
+
+#[test]
+fn previews_stay_inside_the_wallpaper() {
+    let lib = tempfile::tempdir().unwrap();
+    std::fs::write(lib.path().join("secret.png"), b"x").unwrap();
+    let make = |name: &str, preview: &str| {
+        let d = lib.path().join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("preview.jpg"), b"x").unwrap();
+        std::fs::write(
+            d.join("project.json"),
+            format!(
+                r#"{{"title":"{name}","type":"scene","file":"scene.json","preview":"{preview}"}}"#
+            ),
+        )
+        .unwrap();
+        d
+    };
+    let good = make("good", "preview.jpg");
+    make("up", "../secret.png");
+    make(
+        "absolute",
+        &lib.path().join("secret.png").display().to_string(),
+    );
+    let linked = make("linked", "link.png");
+    std::os::unix::fs::symlink(lib.path().join("secret.png"), linked.join("link.png")).unwrap();
+    let entries = scan(&[lib.path().to_path_buf()]);
+    let preview = |n: &str| {
+        entries
+            .iter()
+            .find(|e| e.name == n)
+            .unwrap()
+            .preview
+            .clone()
+    };
+    assert_eq!(preview("good"), Some(good.join("preview.jpg")));
+    assert_eq!(preview("up"), None);
+    assert_eq!(preview("absolute"), None);
+    assert_eq!(preview("linked"), None);
+}
+
+#[test]
+fn a_folder_added_through_a_link_is_not_listed_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("Steam/steamapps/workshop/content/431960");
+    std::fs::create_dir_all(&real).unwrap();
+    std::os::unix::fs::symlink(dir.path().join("Steam"), dir.path().join("steam-link")).unwrap();
+    let configured = dir
+        .path()
+        .join("steam-link/steamapps/workshop/content/431960");
+    let data = dir.path().join("data");
+    let folders = wallpaprd::library::library_folders(
+        std::slice::from_ref(&configured),
+        &data,
+        &[real.canonicalize().unwrap()],
+    );
+    assert_eq!(folders, vec![configured, data.join("wallpapr/library")]);
+}

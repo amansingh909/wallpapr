@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 use wallpapr_ipc::{ScreenStatus, Settings, Status};
-use wallpaprd::tray::{MenuModel, icon_installed_in, menu_lines, model};
+use wallpaprd::tray::{
+    Action, Entry, MenuModel, icon_installed_in, menu_entries, menu_label, model,
+};
 
 fn screen(name: &str, title: Option<&str>, state: &str) -> ScreenStatus {
     ScreenStatus {
@@ -28,21 +30,39 @@ fn status(paused: bool, screens: Vec<ScreenStatus>) -> Status {
     }
 }
 
+fn item(label: &str, action: Action) -> Entry {
+    Entry::Item(label.to_string(), action)
+}
+
 #[test]
 fn menu_shows_pause_or_resume() {
-    let playing = menu_lines(&MenuModel {
+    let playing = menu_entries(&MenuModel {
         paused: false,
         screens: vec![],
     });
     assert_eq!(
         playing,
-        ["Pause all screens", "Open Wallpapr", "Stop Wallpapr"]
+        [
+            item("Pause all screens", Action::TogglePause),
+            Entry::Separator,
+            item("Open Wallpapr", Action::OpenApp),
+            item("Stop Wallpapr", Action::Stop),
+        ]
     );
-    let paused = menu_lines(&MenuModel {
+    let paused = menu_entries(&MenuModel {
         paused: true,
         screens: vec![],
     });
-    assert_eq!(paused[0], "Resume all screens");
+    assert_eq!(paused[0], item("Resume all screens", Action::TogglePause));
+}
+
+#[test]
+fn labels_keep_underscores() {
+    // DBusMenu reads one underscore as a keyboard mnemonic and hides it.
+    assert_eq!(
+        menu_label("DP-1: itachi_old, playing"),
+        "DP-1: itachi__old, playing"
+    );
 }
 
 #[test]
@@ -71,10 +91,20 @@ fn menu_lists_each_screen_with_state() {
             "DP-3: Beach, failed",
         ]
     );
-    let lines = menu_lines(&m);
-    assert_eq!(lines[0], "Pause all screens");
-    assert_eq!(&lines[1..6], &m.screens[..]);
-    assert_eq!(&lines[6..], ["Open Wallpapr", "Stop Wallpapr"]);
+    let entries = menu_entries(&m);
+    assert_eq!(entries[0], item("Pause all screens", Action::TogglePause));
+    assert_eq!(entries[1], Entry::Separator);
+    for (e, line) in entries[2..7].iter().zip(&m.screens) {
+        assert_eq!(e, &item(line, Action::OpenApp));
+    }
+    assert_eq!(
+        &entries[7..],
+        [
+            Entry::Separator,
+            item("Open Wallpapr", Action::OpenApp),
+            item("Stop Wallpapr", Action::Stop),
+        ]
+    );
 }
 
 #[test]

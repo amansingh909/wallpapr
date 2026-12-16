@@ -67,13 +67,35 @@ pub fn model(status: &Status) -> MenuModel {
     }
 }
 
-/// The menu's labels, top to bottom, separators left out.
-pub fn menu_lines(m: &MenuModel) -> Vec<String> {
-    let mut lines = vec![pause_label(m.paused).to_string()];
-    lines.extend(m.screens.iter().cloned());
-    lines.push("Open Wallpapr".into());
-    lines.push("Stop Wallpapr".into());
-    lines
+/// One row of the menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    /// A label and what clicking it does.
+    Item(String, Action),
+    Separator,
+}
+
+/// The menu, top to bottom.
+pub fn menu_entries(m: &MenuModel) -> Vec<Entry> {
+    let mut entries = vec![
+        Entry::Item(pause_label(m.paused).into(), Action::TogglePause),
+        Entry::Separator,
+    ];
+    for line in &m.screens {
+        entries.push(Entry::Item(line.clone(), Action::OpenApp));
+    }
+    if !m.screens.is_empty() {
+        entries.push(Entry::Separator);
+    }
+    entries.push(Entry::Item("Open Wallpapr".into(), Action::OpenApp));
+    entries.push(Entry::Item("Stop Wallpapr".into(), Action::Stop));
+    entries
+}
+
+/// A label as DBusMenu should show it: it reads one underscore as a
+/// keyboard mnemonic, so each is doubled.
+pub fn menu_label(text: &str) -> String {
+    text.replace('_', "__")
 }
 
 fn pause_label(paused: bool) -> &'static str {
@@ -131,19 +153,6 @@ struct Tray {
     pixmap: Vec<ksni::Icon>,
 }
 
-impl Tray {
-    fn item(label: String, action: Action) -> ksni::MenuItem<Self> {
-        StandardItem {
-            label,
-            activate: Box::new(move |t: &mut Self| {
-                let _ = t.tx.send(action);
-            }),
-            ..Default::default()
-        }
-        .into()
-    }
-}
-
 impl ksni::Tray for Tray {
     const MENU_ON_ACTIVATE: bool = true;
 
@@ -180,19 +189,20 @@ impl ksni::Tray for Tray {
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        let mut items = vec![
-            Self::item(pause_label(self.model.paused).into(), Action::TogglePause),
-            ksni::MenuItem::Separator,
-        ];
-        for line in &self.model.screens {
-            items.push(Self::item(line.clone(), Action::OpenApp));
-        }
-        if !self.model.screens.is_empty() {
-            items.push(ksni::MenuItem::Separator);
-        }
-        items.push(Self::item("Open Wallpapr".into(), Action::OpenApp));
-        items.push(Self::item("Stop Wallpapr".into(), Action::Stop));
-        items
+        menu_entries(&self.model)
+            .into_iter()
+            .map(|e| match e {
+                Entry::Separator => ksni::MenuItem::Separator,
+                Entry::Item(label, action) => StandardItem {
+                    label: menu_label(&label),
+                    activate: Box::new(move |t: &mut Self| {
+                        let _ = t.tx.send(action);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            })
+            .collect()
     }
 }
 
@@ -203,8 +213,10 @@ pub struct TrayIcon {
 }
 
 impl TrayIcon {
-    /// Shows the icon. None, logged, when there is no session bus or the
-    /// tray service cannot start.
+    /// Shows the icon. When no panel is ready yet (as at login, when the
+    /// service starts before the panel's status area), the icon is set up
+    /// anyway and appears once the panel's tray host does. None, logged,
+    /// only when the session bus is not available.
     pub fn start(tx: Sender<Action>, model: MenuModel) -> Option<TrayIcon> {
         let installed = icon_installed_in(&data_dirs());
         let tray = Tray {
@@ -221,7 +233,7 @@ impl TrayIcon {
                 fallback_pixmap()
             },
         };
-        match tray.spawn() {
+        match tray.assume_sni_available(true).spawn() {
             Ok(handle) => Some(TrayIcon {
                 handle,
                 shown: model,

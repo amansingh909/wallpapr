@@ -25,6 +25,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive"] }
 bytemuck = { version = "1", features = ["derive"] }
 tempfile = "3"
+toml = "0.9"
+libc = "0.2"
 wallpapr-formats = { path = "crates/wallpapr-formats" }
 wallpapr-shader = { path = "crates/wallpapr-shader" }
 wallpapr-render = { path = "crates/wallpapr-render" }

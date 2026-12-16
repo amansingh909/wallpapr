@@ -6,7 +6,8 @@
 # Steam install folders.
 # assets = "~/.steam/steam/steamapps/common/wallpaper_engine/assets"
 
-# Folders of wallpapers. ~/.local/share/wallpapr/library is always included.
+# Folders of wallpapers. ~/.local/share/wallpapr/library, your Steam Workshop
+# downloads and Wallpaper Engine's sample wallpapers are always included.
 library = []
 
 # Frame rate limit.

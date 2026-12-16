@@ -355,3 +355,43 @@ fn nan_settings_fall_back() {
     assert_eq!(cfg.render_scale, 1.0);
     assert_eq!(cfg.saver.render_scale, 0.75);
 }
+
+#[test]
+fn steam_workshop_and_samples_are_found_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let steam = home.join(".local/share/Steam/steamapps");
+    let workshop = steam.join("workshop/content/431960");
+    let assets = steam.join("common/wallpaper_engine/assets");
+    let samples = steam.join("common/wallpaper_engine/projects/defaultprojects");
+    for d in [&workshop, &assets, &samples] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    // Steam's usual ~/.steam/steam link to the same install.
+    std::fs::create_dir_all(home.join(".steam")).unwrap();
+    std::os::unix::fs::symlink(home.join(".local/share/Steam"), home.join(".steam/steam")).unwrap();
+    let found = wallpaprd::library::steam_folders(home, Some(&assets));
+    assert_eq!(
+        found,
+        vec![
+            workshop.canonicalize().unwrap(),
+            samples.canonicalize().unwrap()
+        ]
+    );
+    assert!(wallpaprd::library::steam_folders(&home.join("nobody"), None).is_empty());
+}
+
+#[test]
+fn found_folders_join_the_library_once() {
+    let data = Path::new("/d");
+    let a = PathBuf::from("/a");
+    let b = PathBuf::from("/b");
+    assert_eq!(
+        wallpaprd::library::library_folders(
+            std::slice::from_ref(&a),
+            data,
+            &[a.clone(), b.clone()]
+        ),
+        vec![a, data.join("wallpapr/library"), b]
+    );
+}

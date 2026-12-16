@@ -63,12 +63,44 @@ fn entry(dir: &Path) -> LibraryEntry {
     }
 }
 
-/// The library folders: the configured ones and `<data home>/wallpapr/library`.
-pub fn library_folders(configured: &[PathBuf], data_home: &Path) -> Vec<PathBuf> {
+/// The library folders: the configured ones, `<data home>/wallpapr/library`,
+/// then `found` (see [`steam_folders`]), each once.
+pub fn library_folders(
+    configured: &[PathBuf],
+    data_home: &Path,
+    found: &[PathBuf],
+) -> Vec<PathBuf> {
     let mut out = configured.to_vec();
     let own = data_home.join("wallpapr/library");
-    if !out.contains(&own) {
-        out.push(own);
+    for f in std::iter::once(&own).chain(found) {
+        if !out.contains(f) {
+            out.push(f.clone());
+        }
+    }
+    out
+}
+
+/// Wallpaper Engine's folders that hold wallpapers, where they exist: the
+/// Steam Workshop downloads in each usual Steam install, then the sample
+/// projects beside `assets`. Each folder once, even when Steam's folders
+/// are links to one another.
+pub fn steam_folders(home: &Path, assets: Option<&Path>) -> Vec<PathBuf> {
+    const WORKSHOP: [&str; 3] = [
+        ".steam/steam/steamapps/workshop/content/431960",
+        ".local/share/Steam/steamapps/workshop/content/431960",
+        ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/workshop/content/431960",
+    ];
+    let samples = assets
+        .and_then(Path::parent)
+        .map(|we| we.join("projects/defaultprojects"));
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in WORKSHOP.iter().map(|p| home.join(p)).chain(samples) {
+        if let Ok(real) = dir.canonicalize()
+            && real.is_dir()
+            && !out.contains(&real)
+        {
+            out.push(real);
+        }
     }
     out
 }

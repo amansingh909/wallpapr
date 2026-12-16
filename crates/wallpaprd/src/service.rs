@@ -10,7 +10,7 @@ use wallpapr_wayland::{Desktop, DesktopEvent};
 
 use crate::config::{load as load_config, resolve_assets};
 use crate::instances::Instances;
-use crate::library::{library_folders, resolve, scan};
+use crate::library::{library_folders, resolve, scan, steam_folders};
 use crate::policy::{Coverage, Decision, Profile, ScreenFacts, decide, profile};
 use crate::power::{PowerState, read_power};
 use crate::rules::{
@@ -142,6 +142,13 @@ impl Service {
 
     fn assets(&self) -> Option<PathBuf> {
         resolve_assets(&self.config, &self.paths.home)
+    }
+
+    /// The configured folders, Wallpapr's own, and Wallpaper Engine's
+    /// Workshop and sample folders when they exist.
+    fn library_folders(&self) -> Vec<PathBuf> {
+        let found = steam_folders(&self.paths.home, self.assets().as_deref());
+        library_folders(&self.config.library, &self.paths.data_home, &found)
     }
 
     fn facts(&self, screen: &str) -> ScreenFacts {
@@ -527,10 +534,7 @@ impl Service {
         match req {
             Request::Status => Reply::with("status", &self.status()),
             Request::List => {
-                let mut entries = scan(&library_folders(
-                    &self.config.library,
-                    &self.paths.data_home,
-                ));
+                let mut entries = scan(&self.library_folders());
                 let showing: Vec<(String, PathBuf)> = self
                     .desktop
                     .screens()
@@ -555,10 +559,7 @@ impl Service {
                 if let Err(e) = self.check_screen(&screen) {
                     return Reply::err(e);
                 }
-                let entries = scan(&library_folders(
-                    &self.config.library,
-                    &self.paths.data_home,
-                ));
+                let entries = scan(&self.library_folders());
                 let path = match resolve(&wallpaper, &entries) {
                     Ok(p) => p,
                     Err(e) => return Reply::err(e),
@@ -683,10 +684,7 @@ impl Service {
         particle_speed: Option<f32>,
         particle_size: Option<f32>,
     ) -> Reply {
-        let entries = scan(&library_folders(
-            &self.config.library,
-            &self.paths.data_home,
-        ));
+        let entries = scan(&self.library_folders());
         if !entries.iter().any(|e| e.path == wallpaper) {
             return Reply::err(format!("{} is not in your library", wallpaper.display()));
         }

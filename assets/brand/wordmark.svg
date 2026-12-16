@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="524" height="132" viewBox="0 0 524 132" role="img" aria-label="wallpapr">
+  <defs>
+    <radialGradient id="glow"><stop offset="0" stop-color="#FFD978" stop-opacity=".95"/><stop offset=".45" stop-color="#FFB547" stop-opacity=".45"/><stop offset="1" stop-color="#FFB547" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g fill="none" stroke="#1B1636" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 46 L22 96 L37 58 L52 96 L66 46"/>
+    <circle cx="116" cy="71" r="25"/><path d="M141 46 V96"/>
+    <path d="M166 14 V84 C166 92 171 96 178 96"/>
+    <path d="M203 14 V84 C203 92 208 96 215 96"/>
+    <path d="M240 46 V124"/><circle cx="265" cy="71" r="25"/>
+    <circle cx="340" cy="71" r="25"/><path d="M365 46 V96"/>
+    <path d="M390 46 V124"/><circle cx="415" cy="71" r="25"/>
+    <path d="M489 46 V96 M489 68 C489 54 499 46 515 46"/>
+  </g>
+  <circle cx="462" cy="71" r="17" fill="url(#glow)"/>
+  <circle cx="462" cy="71" r="7" fill="#FFC24F"/>
+</svg>

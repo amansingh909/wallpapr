@@ -95,6 +95,7 @@ struct Inner {
     speed: gtk::Scale,
     size: gtk::Scale,
     login: gtk::Switch,
+    tray: gtk::Switch,
     assets: gtk::Label,
     folders: gtk::ListBox,
     gpu: gtk::DropDown,
@@ -199,6 +200,7 @@ impl SettingsPage {
         let speed = slider(0.05, 4.0, 0.05, 2);
         let size = slider(0.1, 4.0, 0.05, 2);
         let login = gtk::Switch::new();
+        let tray = gtk::Switch::new();
         let assets = gtk::Label::builder()
             .xalign(0.0)
             .wrap(true)
@@ -298,6 +300,11 @@ impl SettingsPage {
             "General",
             &[
                 &row("Start Wallpapr when you log in", None, &login),
+                &row(
+                    "Show an icon in the top panel",
+                    Some("Pause, open this window or stop Wallpapr from the panel"),
+                    &tray,
+                ),
                 &assets_row,
                 &row(
                     "Graphics card",
@@ -364,6 +371,7 @@ impl SettingsPage {
             speed,
             size,
             login,
+            tray,
             assets,
             folders,
             gpu,
@@ -427,6 +435,7 @@ fn connect(inner: &Rc<Inner>, choose_assets: &gtk::Button) {
     };
     on_switch(&inner.particles, w.clone(), |s, v| s.particles = v);
     on_switch(&inner.login, w.clone(), |s, v| s.start_at_login = v);
+    on_switch(&inner.tray, w.clone(), |s, v| s.tray = v);
     choose_assets.connect_clicked(glib::clone!(
         #[strong]
         w,
@@ -570,6 +579,7 @@ fn show(inner: &Rc<Inner>, s: &Settings, status: Option<&Status>) {
     inner.speed.set_value(s.particle_speed as f64);
     inner.size.set_value(s.particle_size as f64);
     inner.login.set_active(s.start_at_login);
+    inner.tray.set_active(s.tray);
     inner.assets.set_text(&match &s.assets {
         Some(p) => p.display().to_string(),
         None => "Not set: Wallpapr looks in Steam's usual folders".to_string(),

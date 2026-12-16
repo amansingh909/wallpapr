@@ -22,6 +22,7 @@ use crate::rules::{
 const UNSTOP_DELAY: Duration = Duration::from_millis(1500);
 use crate::schedule::{ScreenView, group, next_wake};
 use crate::state::State;
+use crate::tray::{self, TrayIcon};
 
 /// Where the service keeps and finds things.
 #[derive(Debug, Clone)]
@@ -78,6 +79,11 @@ pub struct Service {
     decisions: HashMap<String, Decision>,
     gpu: String,
     pub quit: bool,
+    tray: Option<TrayIcon>,
+    tray_tx: Option<calloop::channel::Sender<tray::Action>>,
+    /// The icon could not start; tried again only when the setting is
+    /// turned off and on.
+    tray_failed: bool,
 }
 
 impl Service {
@@ -110,6 +116,9 @@ impl Service {
             decisions: HashMap::new(),
             gpu,
             quit: false,
+            tray: None,
+            tray_tx: None,
+            tray_failed: false,
         })
     }
 
@@ -741,7 +750,56 @@ impl Service {
     }
 
     /// Hides every surface and frees the GL objects.
+    /// The sender the top panel icon reports menu clicks through.
+    pub fn set_tray_sender(&mut self, tx: calloop::channel::Sender<tray::Action>) {
+        self.tray_tx = Some(tx);
+    }
+
+    /// Shows, updates or removes the top panel icon to match the `tray`
+    /// setting and the status. Called once per pass of the event loop, which
+    /// only runs when something happened; the icon is sent an update only
+    /// when its menu changed.
+    pub fn sync_tray(&mut self) {
+        if !self.config.tray {
+            self.tray_failed = false;
+            if let Some(t) = self.tray.take() {
+                t.stop();
+            }
+            return;
+        }
+        let model = tray::model(&self.status());
+        match self.tray.as_mut() {
+            Some(t) => t.set(model),
+            None if !self.tray_failed => {
+                if let Some(tx) = self.tray_tx.clone() {
+                    self.tray = TrayIcon::start(tx, model);
+                    self.tray_failed = self.tray.is_none();
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Carries out a click in the top panel icon's menu.
+    pub fn on_tray(&mut self, action: tray::Action) {
+        match action {
+            tray::Action::TogglePause => {
+                let req = if self.state.paused {
+                    Request::Resume
+                } else {
+                    Request::Pause
+                };
+                self.handle(req);
+            }
+            tray::Action::OpenApp => open_app(),
+            tray::Action::Stop => self.quit = true,
+        }
+    }
+
     pub fn shutdown(&mut self) {
+        if let Some(t) = self.tray.take() {
+            t.stop();
+        }
         for s in self.desktop.screens() {
             self.desktop.hide(&s.name);
         }
@@ -750,5 +808,27 @@ impl Service {
         {
             inst.destroy(self.desktop.gl());
         }
+    }
+}
+
+/// Starts the Wallpapr window: the `wallpapr-app` beside this binary, or
+/// the one on the PATH.
+fn open_app() {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("wallpapr-app")))
+        .filter(|p| p.is_file());
+    let bin = beside.unwrap_or_else(|| "wallpapr-app".into());
+    match std::process::Command::new(&bin)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        // Reaped when it closes; the window outlives nothing here.
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(e) => tracing::warn!("opening {}: {e}", bin.display()),
     }
 }

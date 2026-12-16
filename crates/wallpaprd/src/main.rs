@@ -84,6 +84,17 @@ fn run() -> anyhow::Result<()> {
     let (conn, queue, desktop) = wallpapr_wayland::connect()?;
     let mut svc = Service::new(paths, config, config_error, desktop)?;
 
+    // Clicks in the top panel icon's menu arrive here from its own thread.
+    let (tray_tx, tray_rx) = calloop::channel::channel();
+    svc.set_tray_sender(tray_tx);
+    handle
+        .insert_source(tray_rx, |ev, _, svc: &mut Service| {
+            if let calloop::channel::Event::Msg(action) = ev {
+                svc.on_tray(action);
+            }
+        })
+        .map_err(|e| anyhow::anyhow!("tray events: {e}"))?;
+
     handle
         .insert_source(
             WaylandSource::new(conn, queue),
@@ -151,6 +162,7 @@ fn run() -> anyhow::Result<()> {
             }
             let now = Instant::now();
             svc.render_due(now);
+            svc.sync_tray();
             let timeout = svc
                 .next_wake(Instant::now())
                 .map(|w| w.saturating_duration_since(Instant::now()));

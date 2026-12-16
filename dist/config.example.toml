@@ -45,6 +45,9 @@ battery_below = 20
 # enables the user service.
 start_at_login = false
 
+# An icon in the top panel with quick controls: pause, open the app, stop.
+tray = true
+
 # What the battery saver does.
 [saver]
 fps = 15

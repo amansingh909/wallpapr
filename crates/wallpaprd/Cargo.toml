@@ -18,6 +18,7 @@ wallpapr-wayland = { path = "../wallpapr-wayland" }
 glow.workspace = true
 image.workspace = true
 calloop = { version = "0.14", features = ["signals"] }
+ksni = { version = "0.3.9", default-features = false, features = ["blocking", "async-io"] }
 libc.workspace = true
 tracing-subscriber.workspace = true
 serde.workspace = true

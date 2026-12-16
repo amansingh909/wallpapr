@@ -232,6 +232,8 @@ pub struct Settings {
     pub battery_below: u8,
     pub saver: BatterySaver,
     pub start_at_login: bool,
+    /// An icon in the top panel's status area with quick controls.
+    pub tray: bool,
 }
 
 impl Default for Settings {
@@ -255,6 +257,7 @@ impl Default for Settings {
             battery_below: 20,
             saver: BatterySaver::default(),
             start_at_login: false,
+            tray: true,
         }
     }
 }

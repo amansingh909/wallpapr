@@ -1,12 +1,15 @@
 version: 2
 updates:
+  # Patch releases come together in one pull request; anything bigger (which
+  # for 0.x crates can change their API) comes on its own, so one breaking
+  # update does not hold back the rest.
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     groups:
-      cargo:
-        patterns: ["*"]
+      cargo-patches:
+        update-types: ["patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

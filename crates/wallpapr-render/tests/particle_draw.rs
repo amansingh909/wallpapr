@@ -210,3 +210,15 @@ fn broken_particle_material_is_skipped() {
         .expect("a missing shader fails to load");
     assert!(format!("{err:#}").contains("nosuchshader"), "{err:#}");
 }
+
+#[test]
+fn sprite_sheet_frame_size_in_uv() {
+    use wallpapr_formats::tex::TexFile;
+    use wallpapr_render::particles::draw::sprite_render_var;
+    let a = require!(assets());
+    let bytes = std::fs::read(a.join("materials/particle/smoke/smoke2.tex")).unwrap();
+    let t = TexFile::parse(&bytes).unwrap();
+    // smoke2 is an 8 x 8 sheet of square frames.
+    let v = sprite_render_var(&t.frames, t.image_size, (1.0, 1.0));
+    assert_eq!(v, [0.125, 0.125, 64.0, 1.0]);
+}

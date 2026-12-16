@@ -97,14 +97,7 @@ impl Particles {
             pass.destroy(ctx.gl);
             engine.insert("SPRITESHEET".into(), 1);
             pass = compile(ctx, def, &engine)?;
-            let f = &t.frames[0];
-            let (iw, ih) = (t.image_size.0.max(1) as f32, t.image_size.1.max(1) as f32);
-            render_var1 = [
-                f.width / iw * t.uv_scale.0,
-                f.height / ih * t.uv_scale.1,
-                t.frames.len() as f32,
-                f.height / f.width.max(1e-3),
-            ];
+            render_var1 = sprite_render_var(&t.frames, t.image_size, t.uv_scale);
         }
         let refract = def_material_refracts(&pass);
         let budget = max_particles.map_or(usize::MAX, |m| m as usize);
@@ -258,6 +251,26 @@ impl Particles {
         }
         self.pass.destroy(gl);
     }
+}
+
+/// `g_RenderVar1` for a sprite sheet: frame width and height in texture uv,
+/// frame count, and frame height over width in pixels.
+pub fn sprite_render_var(
+    frames: &[wallpapr_formats::tex::SpriteFrame],
+    image_size: (u32, u32),
+    uv_scale: (f32, f32),
+) -> [f32; 4] {
+    let Some(f) = frames.first() else {
+        return [1.0, 1.0, 1.0, 1.0];
+    };
+    // Frame sizes are stored as fractions of the image.
+    let (iw, ih) = (image_size.0.max(1) as f32, image_size.1.max(1) as f32);
+    [
+        f.width * uv_scale.0,
+        f.height * uv_scale.1,
+        frames.len() as f32,
+        (f.height * ih) / (f.width * iw).max(1e-6),
+    ]
 }
 
 /// Refraction is on when the compiled pass samples the scene drawn so far.

@@ -117,7 +117,7 @@ import json, sys
 try:
     s = json.load(sys.stdin)
     for m in s.get("monitors", []):
-        print(f"  anima {m[\"name\"]} {m[\"size\"]} fps={m[\"fps\"]} paused={m[\"paused\"]} {m[\"title\"]}")
+        print("  anima", m["name"], m["size"], "fps", m["fps"], "paused", m["paused"], m["title"])
 except Exception as e:
     print("  anima status unreadable:", e)' | tee -a "$OUT"
     kill "$PID" 2> /dev/null || true

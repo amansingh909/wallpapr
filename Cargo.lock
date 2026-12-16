@@ -819,6 +819,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wallpapr-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "wallpapr-render"
 version = "0.1.0"
 dependencies = [

@@ -29,6 +29,7 @@ wallpapr-formats = { path = "crates/wallpapr-formats" }
 wallpapr-shader = { path = "crates/wallpapr-shader" }
 wallpapr-render = { path = "crates/wallpapr-render" }
 wallpapr-testdata = { path = "crates/wallpapr-testdata" }
+wallpapr-ipc = { path = "crates/wallpapr-ipc" }
 
 [profile.release]
 lto = "thin"

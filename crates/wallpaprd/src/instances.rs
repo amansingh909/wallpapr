@@ -1,0 +1,249 @@
+//! Loaded wallpapers: one renderer per group of screens that share one.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use anyhow::Context as _;
+use wallpapr_formats::{Project, Vfs};
+use wallpapr_render::{Drawn, Frame, LoadOptions, Presenter, SceneRenderer};
+
+use crate::schedule::{Clock, Group};
+
+/// One loaded wallpaper.
+pub struct Instance {
+    pub id: u32,
+    pub wallpaper: PathBuf,
+    pub title: String,
+    renderer: SceneRenderer,
+    clock: Clock,
+    /// The size it renders at before the render scale.
+    pub size: (u32, u32),
+    pub screens: Vec<String>,
+    last_draw: Option<Instant>,
+    frame: u64,
+    recent: VecDeque<Instant>,
+    pub load_ms: u32,
+}
+
+pub struct Instances {
+    list: Vec<Instance>,
+    next_id: u32,
+    presenter: Presenter,
+    opts: LoadOptions,
+}
+
+const FPS_WINDOW: Duration = Duration::from_secs(5);
+
+impl Instances {
+    pub fn new(gl: &glow::Context) -> anyhow::Result<Instances> {
+        Ok(Instances {
+            list: Vec::new(),
+            next_id: 1,
+            presenter: Presenter::new(gl)?,
+            opts: LoadOptions::default(),
+        })
+    }
+
+    pub fn count(&self) -> usize {
+        self.list.len()
+    }
+
+    fn load_instance(
+        &mut self,
+        gl: &glow::Context,
+        wallpaper: &Path,
+        assets: Option<&Path>,
+        opts: &LoadOptions,
+    ) -> anyhow::Result<Instance> {
+        let start = Instant::now();
+        let project =
+            Project::load(wallpaper).with_context(|| format!("reading {}", wallpaper.display()))?;
+        let vfs = Vfs::new(&project, assets.map(Path::to_path_buf))?;
+        let renderer = SceneRenderer::load(gl, &project, &vfs, opts)
+            .with_context(|| format!("loading {}", project.title))?;
+        for s in &renderer.diagnostics().skipped {
+            tracing::info!("{}: skipped {}: {}", project.title, s.what, s.reason);
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let load_ms = start.elapsed().as_millis().min(u32::MAX as u128) as u32;
+        tracing::info!("loaded {} in {load_ms} ms", project.title);
+        Ok(Instance {
+            id,
+            wallpaper: wallpaper.to_path_buf(),
+            title: project.title,
+            renderer,
+            clock: Clock::default(),
+            size: (1, 1),
+            screens: Vec::new(),
+            last_draw: None,
+            frame: 0,
+            recent: VecDeque::new(),
+            load_ms,
+        })
+    }
+
+    /// Loads a wallpaper unless it is already loaded. A failure changes
+    /// nothing.
+    pub fn load(
+        &mut self,
+        gl: &glow::Context,
+        wallpaper: &Path,
+        assets: Option<&Path>,
+        opts: &LoadOptions,
+    ) -> anyhow::Result<()> {
+        if self.list.iter().any(|i| i.wallpaper == wallpaper) {
+            return Ok(());
+        }
+        let inst = self.load_instance(gl, wallpaper, assets, opts)?;
+        self.list.push(inst);
+        Ok(())
+    }
+
+    /// Matches loaded wallpapers to `groups`: keeps those still used,
+    /// loads new ones, frees the rest. Changed load options reload
+    /// everything. Returns `(screen, error)` for screens whose wallpaper
+    /// failed to load.
+    pub fn apply(
+        &mut self,
+        gl: &glow::Context,
+        groups: &[Group],
+        assets: Option<&Path>,
+        opts: &LoadOptions,
+    ) -> Vec<(String, String)> {
+        if *opts != self.opts {
+            for inst in self.list.drain(..) {
+                inst.renderer.destroy(gl);
+            }
+            self.opts = *opts;
+        }
+        let mut old: Vec<Instance> = std::mem::take(&mut self.list);
+        let mut errors = Vec::new();
+        for g in groups {
+            let inst = match old.iter().position(|i| i.wallpaper == g.wallpaper) {
+                Some(pos) => Ok(old.remove(pos)),
+                None => self.load_instance(gl, &g.wallpaper, assets, opts),
+            };
+            match inst {
+                Ok(mut inst) => {
+                    inst.screens = g.screens.clone();
+                    inst.size = g.size;
+                    self.list.push(inst);
+                }
+                Err(e) => {
+                    let msg = format!("{e:#}");
+                    tracing::warn!("{}: {msg}", g.wallpaper.display());
+                    errors.extend(g.screens.iter().map(|s| (s.clone(), msg.clone())));
+                }
+            }
+        }
+        for inst in old {
+            tracing::info!("unloaded {}", inst.title);
+            inst.renderer.destroy(gl);
+        }
+        errors
+    }
+
+    pub fn instance_of(&self, screen: &str) -> Option<u32> {
+        self.list
+            .iter()
+            .find(|i| i.screens.iter().any(|s| s == screen))
+            .map(|i| i.id)
+    }
+
+    pub fn get(&self, id: u32) -> Option<&Instance> {
+        self.list.iter().find(|i| i.id == id)
+    }
+
+    pub fn ids(&self) -> Vec<u32> {
+        self.list.iter().map(|i| i.id).collect()
+    }
+
+    /// For [`crate::schedule::next_wake`]: each instance's last draw and
+    /// whether one of its screens can draw now.
+    pub fn wake_inputs(&self, ready: &dyn Fn(&str) -> bool) -> Vec<(Option<Instant>, bool)> {
+        self.list
+            .iter()
+            .map(|i| (i.last_draw, i.screens.iter().any(|s| ready(s))))
+            .collect()
+    }
+
+    /// Whether an instance's next frame is due at `fps`.
+    pub fn due(&self, id: u32, now: Instant, fps: u32) -> bool {
+        let period = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
+        self.get(id).is_some_and(|i| {
+            i.last_draw
+                .is_none_or(|l| now + Duration::from_millis(1) >= l + period)
+        })
+    }
+
+    /// Draws an instance's next frame at its size times `render_scale`.
+    pub fn draw(
+        &mut self,
+        gl: &glow::Context,
+        id: u32,
+        now: Instant,
+        render_scale: f32,
+    ) -> anyhow::Result<Drawn> {
+        let inst = self
+            .list
+            .iter_mut()
+            .find(|i| i.id == id)
+            .ok_or_else(|| anyhow::anyhow!("no instance {id}"))?;
+        let scale = render_scale.clamp(0.1, 1.0);
+        let w = ((inst.size.0 as f32 * scale).round() as u32).max(1);
+        let h = ((inst.size.1 as f32 * scale).round() as u32).max(1);
+        let (time, delta) = inst.clock.tick(now);
+        let frame = Frame {
+            width: w,
+            height: h,
+            time,
+            delta,
+            frame: inst.frame,
+            // The pointer sits in the middle until parallax comes in phase 2.
+            mouse: [w as f32 * 0.5, h as f32 * 0.5],
+        };
+        let drawn = inst.renderer.draw(gl, &frame)?;
+        inst.frame += 1;
+        inst.last_draw = Some(now);
+        inst.recent.push_back(now);
+        while inst
+            .recent
+            .front()
+            .is_some_and(|t| now.saturating_duration_since(*t) > FPS_WINDOW)
+        {
+            inst.recent.pop_front();
+        }
+        Ok(drawn)
+    }
+
+    pub fn presenter(&self) -> &Presenter {
+        &self.presenter
+    }
+
+    /// Frames per second over the last 5 seconds, and load time in ms.
+    pub fn stats(&self, id: u32) -> (f32, u32) {
+        self.get(id).map_or((0.0, 0), |i| {
+            let fps = match (i.recent.front(), i.recent.back()) {
+                (Some(a), Some(b))
+                    if i.recent.len() > 1
+                        && Instant::now().saturating_duration_since(*b)
+                            < Duration::from_secs(1) =>
+                {
+                    (i.recent.len() - 1) as f32
+                        / b.saturating_duration_since(*a).as_secs_f32().max(1e-3)
+                }
+                _ => 0.0,
+            };
+            (fps, i.load_ms)
+        })
+    }
+
+    pub fn destroy(self, gl: &glow::Context) {
+        for inst in self.list {
+            inst.renderer.destroy(gl);
+        }
+        self.presenter.destroy(gl);
+    }
+}

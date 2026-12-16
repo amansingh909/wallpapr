@@ -10,6 +10,12 @@ description = "The Wallpapr background service"
 [dependencies]
 wallpapr-formats.workspace = true
 wallpapr-ipc.workspace = true
+wallpapr-render.workspace = true
+wallpapr-wayland = { path = "../wallpapr-wayland" }
+glow.workspace = true
+image.workspace = true
+calloop = { version = "0.14", features = ["signals"] }
+tracing-subscriber.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

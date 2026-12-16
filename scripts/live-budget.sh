@@ -79,22 +79,41 @@ wait_state() {
     return 1
 }
 
+# Measures wallpaprd for 60 seconds while checking every 2 seconds that
+# every screen's state still starts with $1. Prints the result, or fails
+# when a screen left that state during the minute.
+measure_while() {
+    scripts/measure.py 60 wallpaprd > "$T/measure.txt" &
+    local m=$! held=1
+    while kill -0 "$m" 2> /dev/null; do
+        all_state "$1" || held=0
+        sleep 2
+    done
+    wait "$m"
+    [ "$held" = 1 ] && all_state "$1" && cat "$T/measure.txt"
+}
+# Waits for every screen to be in state $1, warms up, and measures one
+# clean minute, starting over whenever a screen leaves the state.
+clean_minute() {
+    local deadline=$((SECONDS + 1800))
+    while :; do
+        [ "$SECONDS" -lt "$deadline" ] || { echo "gave up waiting for: $1"; exit 1; }
+        wait_state "$1" 1800
+        sleep "$2"
+        all_state "$1" || continue
+        if result=$(measure_while "$1"); then
+            echo "$result"
+            return 0
+        fi
+        echo "a screen left \"$1\" during the measurement; measuring again" >&2
+    done
+}
+
 case "$PART" in
 visible)
     log "== $(date -Is) visible, GT-R on every screen"
     start_wallpaprd
-    # Measure only a minute in which every screen showed the wallpaper the
-    # whole time; start over when a window covered one.
-    deadline=$((SECONDS + 1800))
-    while :; do
-        [ "$SECONDS" -lt "$deadline" ] || { echo "gave up waiting for uncovered screens"; exit 1; }
-        wait_state showing 1800
-        sleep 20
-        all_state showing || continue
-        result=$(scripts/measure.py 60 wallpaprd)
-        all_state showing && break
-        echo "a screen was covered during the measurement; measuring again"
-    done
+    result=$(clean_minute showing 20)
     log "wallpaprd: $result"
     W status | tee -a "$OUT"
     stop_wallpaprd
@@ -127,9 +146,8 @@ except Exception as e:
 covered)
     log "== $(date -Is) covered, GT-R on every screen"
     start_wallpaprd
-    wait_state "paused: covered" 1800
-    sleep 10
-    log "wallpaprd covered: $(scripts/measure.py 60 wallpaprd)"
+    result=$(clean_minute "paused: covered" 10)
+    log "wallpaprd covered: $result"
     W status | tee -a "$OUT"
     stop_wallpaprd
     ;;

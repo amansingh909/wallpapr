@@ -87,8 +87,14 @@ sed "s|@BINDIR@|$PREFIX/bin|" "$DIST/wallpaprd.service.in" > "$TMP_UNIT"
 put "$TMP_UNIT" "$UNIT_DIR/wallpaprd.service" 644
 rm -f "$TMP_UNIT"
 
+for page in "$DIST"/man/*.1; do
+    put "$page" "$PREFIX/share/man/man1/$(basename "$page")" 644
+done
+
 for doc in LICENSE THIRD_PARTY_NOTICES.md README.md; do
-    [ -f "$DOCS/$doc" ] && put "$DOCS/$doc" "$PREFIX/share/doc/wallpapr/$doc" 644
+    if [ -f "$DOCS/$doc" ]; then
+        put "$DOCS/$doc" "$PREFIX/share/doc/wallpapr/$doc" 644
+    fi
 done
 put "$DIST/config.example.toml" "$PREFIX/share/doc/wallpapr/config.example.toml" 644
 

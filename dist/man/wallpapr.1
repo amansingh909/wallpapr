@@ -1,0 +1,76 @@
+.TH WALLPAPR 1 "December 2026" "Wallpapr 0.1.0" "User Commands"
+.SH NAME
+wallpapr \- control the Wallpapr live wallpaper service
+.SH SYNOPSIS
+.B wallpapr
+.RB [ \-\-json ]
+.I command
+.RI [ arguments ]
+.SH DESCRIPTION
+.B wallpapr
+sends commands to
+.BR wallpaprd (1),
+the service that draws live wallpapers behind your windows on the COSMIC
+desktop. The service must be running; the Wallpapr app starts it when you
+open it.
+.SH COMMANDS
+.TP
+.B status
+Show each screen, the wallpaper it plays, and whether it is showing,
+paused or stopped, with the reason.
+.TP
+.BI set " wallpaper " \fR[\fB\-\-screen\fR \fIname\fR]
+Play a wallpaper: a wallpaper folder, or the folder name or title of a
+wallpaper in your library. Without
+.BR \-\-screen ,
+every screen plays it.
+.TP
+.B clear \fR[\fB\-\-screen\fR \fIname\fR]
+Stop showing wallpapers, on one screen or all of them. COSMIC's own
+background shows again.
+.TP
+.B pause
+Pause every screen.
+.TP
+.B resume
+Resume after
+.BR pause .
+.TP
+.B reload
+Read the settings file again.
+.TP
+.B list
+List the wallpapers in your library folders.
+.TP
+.BI snapshot " screen file"
+Save what a screen shows to a PNG file.
+.TP
+.B quit
+Stop the service.
+.SH OPTIONS
+.TP
+.B \-\-json
+Print the service's reply as JSON.
+.TP
+.BR \-h ", " \-\-help
+Print help.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH FILES
+.TP
+.I ~/.config/wallpapr/config.toml
+Settings. An example with every setting and its default comes with the
+documentation, as
+.IR config.example.toml .
+.TP
+.I ~/.local/state/wallpapr/state.json
+What each screen plays, kept across restarts.
+.TP
+.I $XDG_RUNTIME_DIR/wallpapr.sock
+The socket the service listens on.
+.SH SEE ALSO
+.BR wallpaprd (1),
+.BR wallpapr\-app (1)
+.PP
+https://github.com/amansingh909/wallpapr

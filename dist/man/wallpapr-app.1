@@ -1,0 +1,25 @@
+.TH WALLPAPR\-APP 1 "December 2026" "Wallpapr 0.1.0" "User Commands"
+.SH NAME
+wallpapr\-app \- browse and set live wallpapers, and change Wallpapr's settings
+.SH SYNOPSIS
+.B wallpapr\-app
+.RB [ \-\-version ]
+.SH DESCRIPTION
+.B wallpapr\-app
+is the Wallpapr window. It shows the wallpapers in your library, plays one
+on the screens you choose, and changes the settings: when wallpapers pause
+or stop, battery use, quality, the top panel icon and starting at login.
+.PP
+It talks to
+.BR wallpaprd (1),
+starting it when it is not running. Closing the window leaves your
+wallpapers playing.
+.SH OPTIONS
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH SEE ALSO
+.BR wallpapr (1),
+.BR wallpaprd (1)
+.PP
+https://github.com/amansingh909/wallpapr

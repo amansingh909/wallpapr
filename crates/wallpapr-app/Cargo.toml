@@ -1,6 +1,6 @@
 [package]
 name = "wallpapr-app"
-description = "The Wallpapr window: wallpaper browser and settings"
+description = "Live wallpapers for the COSMIC desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -22,3 +22,46 @@ image.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# Built by scripts/build-deb.sh, which also builds the two other binaries
+# this package ships and compresses the manual pages.
+[package.metadata.deb]
+name = "wallpapr"
+maintainer = "Aman Singh <40149189+amansingh909@users.noreply.github.com>"
+copyright = "2026, Aman Singh"
+license-file = ["../../LICENSE", "0"]
+section = "x11"
+priority = "optional"
+changelog = "../../dist/deb/changelog"
+depends = "$auto, libgtk-4-1 (>= 4.14)"
+extended-description = """\
+Wallpapr plays animated scene wallpapers behind your windows on the COSMIC
+desktop. It reads the Wallpaper Engine scene files you already have. It
+pauses screens that windows cover, the screen you are not using, or on
+battery, and has a small window to pick wallpapers and an icon in the top
+panel. Not affiliated with Wallpaper Engine: it needs the assets folder from
+your own copy."""
+assets = [
+    ["target/release/wallpapr-app", "usr/bin/", "755"],
+    ["target/release/wallpaprd", "usr/bin/", "755"],
+    ["target/release/wallpapr", "usr/bin/", "755"],
+    ["../../dist/io.github.amansingh909.Wallpapr.desktop", "usr/share/applications/", "644"],
+    ["../../dist/io.github.amansingh909.Wallpapr.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["../../dist/icons/hicolor/16x16/apps/io.github.amansingh909.Wallpapr.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
+    ["../../dist/icons/hicolor/24x24/apps/io.github.amansingh909.Wallpapr.png", "usr/share/icons/hicolor/24x24/apps/", "644"],
+    ["../../dist/icons/hicolor/32x32/apps/io.github.amansingh909.Wallpapr.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+    ["../../dist/icons/hicolor/48x48/apps/io.github.amansingh909.Wallpapr.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
+    ["../../dist/icons/hicolor/64x64/apps/io.github.amansingh909.Wallpapr.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["../../dist/icons/hicolor/128x128/apps/io.github.amansingh909.Wallpapr.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+    ["../../dist/icons/hicolor/256x256/apps/io.github.amansingh909.Wallpapr.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["../../dist/icons/hicolor/512x512/apps/io.github.amansingh909.Wallpapr.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    ["../../dist/icons/hicolor/symbolic/apps/io.github.amansingh909.Wallpapr-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
+    ["../../dist/deb/wallpaprd.service", "usr/lib/systemd/user/", "644"],
+    ["../../target/man/wallpapr.1.gz", "usr/share/man/man1/", "644"],
+    ["../../target/man/wallpaprd.1.gz", "usr/share/man/man1/", "644"],
+    ["../../target/man/wallpapr-app.1.gz", "usr/share/man/man1/", "644"],
+    ["../../README.md", "usr/share/doc/wallpapr/", "644"],
+    ["../../THIRD_PARTY_NOTICES.md", "usr/share/doc/wallpapr/", "644"],
+    ["../../dist/config.example.toml", "usr/share/doc/wallpapr/", "644"],
+]
+

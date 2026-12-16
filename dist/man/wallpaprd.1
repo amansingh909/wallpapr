@@ -1,0 +1,46 @@
+.TH WALLPAPRD 1 "December 2026" "Wallpapr 0.1.0" "User Commands"
+.SH NAME
+wallpaprd \- the Wallpapr live wallpaper service
+.SH SYNOPSIS
+.B wallpaprd
+.RB [ \-\-version | \-\-help ]
+.SH DESCRIPTION
+.B wallpaprd
+draws live wallpapers behind your windows on the COSMIC desktop. It plays
+Wallpaper Engine scene wallpapers you already have, and needs the assets
+folder from your own copy of Wallpaper Engine.
+.PP
+It pauses a screen when windows cover it, when you work on another screen,
+or on battery, as the settings say, and draws each screen at its own size
+on the built-in graphics. Control it with
+.BR wallpapr (1)
+or the Wallpapr app. It usually runs as the systemd user service
+.BR wallpaprd.service ,
+which the app turns on when you choose to start Wallpapr at login.
+.SH OPTIONS
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.TP
+.BR \-h ", " \-\-help
+Print help.
+.SH ENVIRONMENT
+.TP
+.B RUST_LOG
+How much to log to standard error, for example
+.BR info " or " debug .
+.SH FILES
+.TP
+.I ~/.config/wallpapr/config.toml
+Settings.
+.TP
+.I ~/.local/state/wallpapr/state.json
+What each screen plays.
+.TP
+.I $XDG_RUNTIME_DIR/wallpapr.sock
+The socket it listens on.
+.SH SEE ALSO
+.BR wallpapr (1),
+.BR wallpapr\-app (1)
+.PP
+https://github.com/amansingh909/wallpapr

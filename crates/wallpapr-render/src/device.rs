@@ -71,3 +71,23 @@ pub fn pick_device(devices: &[DeviceInfo], preferred: Option<&Path>) -> Option<u
         .or_else(|| devices.iter().position(|d| d.vendor != NVIDIA))
         .or_else(|| (!devices.is_empty()).then_some(0))
 }
+
+/// Mesa's EGL driver description for GLVND.
+pub const MESA_EGL_VENDOR: &str = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+
+/// Makes GLVND load only Mesa's EGL driver, so EGL on Wayland renders on
+/// the compositor's GPU and the NVIDIA driver never opens its device. Does
+/// nothing when `__EGL_VENDOR_LIBRARY_FILENAMES` is already set or Mesa's
+/// file is missing.
+///
+/// # Safety
+///
+/// It calls `std::env::set_var`: call it before any other thread starts
+/// and before EGL is loaded.
+pub unsafe fn restrict_egl_to_mesa() {
+    const VAR: &str = "__EGL_VENDOR_LIBRARY_FILENAMES";
+    if std::env::var_os(VAR).is_none() && Path::new(MESA_EGL_VENDOR).is_file() {
+        // SAFETY: the caller guarantees no other thread is running.
+        unsafe { std::env::set_var(VAR, MESA_EGL_VENDOR) };
+    }
+}

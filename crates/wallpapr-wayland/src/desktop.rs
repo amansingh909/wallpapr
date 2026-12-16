@@ -510,9 +510,7 @@ impl Desktop {
         }
         self.windows.closed(id);
         self.windows_dirty = true;
-        if self.closing.closed(id, on) {
-            self.release_handle(id);
-        }
+        self.closing.closed(id, on, std::time::Instant::now());
     }
 
     fn release_handle(&mut self, id: u32) {
@@ -522,11 +520,9 @@ impl Desktop {
     }
 
     /// A screen's report object went: events still on their way to it are
-    /// dropped unread, so the closed windows waiting only on it can go.
+    /// dropped unread, so closed windows stop waiting on it.
     fn screen_stopped_reporting(&mut self, name: &str) {
-        for id in self.closing.screen_done(name) {
-            self.release_handle(id);
-        }
+        self.closing.screen_done(name, std::time::Instant::now());
     }
 
     fn screen_of_output(&self, output: &WlOutput) -> Option<String> {
@@ -540,6 +536,9 @@ impl Desktop {
     /// each screen whose covered fraction changed and one `WindowsChanged`
     /// when any window state changed.
     pub fn take_events(&mut self) -> Vec<DesktopEvent> {
+        for id in self.closing.due(std::time::Instant::now()) {
+            self.release_handle(id);
+        }
         if std::mem::take(&mut self.windows_dirty) {
             self.events.push(DesktopEvent::WindowsChanged);
         }
@@ -829,7 +828,7 @@ impl Dispatch<ZcosmicOverlapNotificationV1, String> for Desktop {
         let Some(i) = state.index(name) else {
             return;
         };
-        let mut release = None;
+        let now = std::time::Instant::now();
         let t = &mut state.screens[i].tracker;
         use zcosmic_overlap_notification_v1::Event as E;
         match event {
@@ -841,7 +840,8 @@ impl Dispatch<ZcosmicOverlapNotificationV1, String> for Desktop {
                 height,
             } => {
                 let id = toplevel.id().protocol_id();
-                if !state.closing.is_closing(id) {
+                // A closed window is waited on, never counted as covering.
+                if !state.closing.entered(id, name, now) {
                     t.toplevel_enter(
                         id,
                         Rect {
@@ -856,9 +856,7 @@ impl Dispatch<ZcosmicOverlapNotificationV1, String> for Desktop {
             E::ToplevelLeave { toplevel } => {
                 let id = toplevel.id().protocol_id();
                 t.toplevel_leave(id);
-                if state.closing.left(id, name) {
-                    release = Some(id);
-                }
+                state.closing.left(id, name, now);
             }
             E::LayerEnter {
                 identifier,
@@ -887,9 +885,6 @@ impl Dispatch<ZcosmicOverlapNotificationV1, String> for Desktop {
             E::LayerLeave { identifier } => t.layer_leave(&identifier),
         }
         state.screens[i].coverage_dirty = true;
-        if let Some(id) = release {
-            state.release_handle(id);
-        }
     }
 }
 

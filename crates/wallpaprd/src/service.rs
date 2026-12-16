@@ -259,7 +259,11 @@ impl Service {
             opts.get(w).copied().unwrap_or(fallback)
         });
         self.instances = Some(instances);
-        self.failed = errors.into_iter().collect();
+        let found = assets.is_some();
+        self.failed = errors
+            .into_iter()
+            .map(|(screen, e)| (screen, crate::rules::explain_failure(e, found)))
+            .collect();
         for s in &screens {
             if self.instances().instance_of(&s.name).is_some() {
                 self.need_clear.remove(&s.name);

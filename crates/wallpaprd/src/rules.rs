@@ -180,3 +180,17 @@ pub fn mark_options(
         e.particle_size = o.particle_size;
     }
 }
+
+/// A wallpaper's load error as `wallpapr status` and the app show it. With
+/// no Wallpaper Engine assets folder found, every scene fails on a missing
+/// shader, so the real cause comes first.
+pub fn explain_failure(err: String, assets_found: bool) -> String {
+    if assets_found {
+        err
+    } else {
+        format!(
+            "Wallpaper Engine's assets folder was not found: install Wallpaper Engine \
+             with Steam, or choose its assets folder in Settings ({err})"
+        )
+    }
+}

@@ -290,3 +290,15 @@ fn dist_units_match_unit_text() {
     let deb = std::fs::read_to_string(root.join("dist/deb/wallpaprd.service")).unwrap();
     assert_eq!(deb, unit_text(Path::new("/usr/bin/wallpaprd")));
 }
+
+#[test]
+fn missing_assets_are_named_in_failures() {
+    let err = "shaders/genericimage2.vert: not found".to_string();
+    assert_eq!(wallpaprd::rules::explain_failure(err.clone(), true), err);
+    assert_eq!(
+        wallpaprd::rules::explain_failure(err, false),
+        "Wallpaper Engine's assets folder was not found: install Wallpaper Engine \
+         with Steam, or choose its assets folder in Settings \
+         (shaders/genericimage2.vert: not found)"
+    );
+}

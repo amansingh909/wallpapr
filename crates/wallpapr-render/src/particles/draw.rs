@@ -38,7 +38,7 @@ pub struct Particles {
     /// frame height over width.
     render_var1: [f32; 4],
     refract: bool,
-    /// Multiplies every particle's drawn width (the owner's setting).
+    /// Multiplies every particle's drawn width (the user's particle size setting).
     size_scale: f32,
 }
 

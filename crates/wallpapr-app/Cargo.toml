@@ -62,6 +62,7 @@ assets = [
     ["../../target/man/wallpapr-app.1.gz", "usr/share/man/man1/", "644"],
     ["../../README.md", "usr/share/doc/wallpapr/", "644"],
     ["../../THIRD_PARTY_NOTICES.md", "usr/share/doc/wallpapr/", "644"],
+    ["../../target/dist/dependency-licenses.txt", "usr/share/doc/wallpapr/", "644"],
     ["../../dist/config.example.toml", "usr/share/doc/wallpapr/", "644"],
 ]
 

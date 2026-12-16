@@ -91,7 +91,7 @@ for page in "$DIST"/man/*.1; do
     put "$page" "$PREFIX/share/man/man1/$(basename "$page")" 644
 done
 
-for doc in LICENSE THIRD_PARTY_NOTICES.md README.md; do
+for doc in LICENSE THIRD_PARTY_NOTICES.md dependency-licenses.txt README.md; do
     if [ -f "$DOCS/$doc" ]; then
         put "$DOCS/$doc" "$PREFIX/share/doc/wallpapr/$doc" 644
     fi

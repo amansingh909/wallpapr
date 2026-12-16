@@ -71,7 +71,12 @@ jobs:
           desktop-file-validate dist/io.github.amansingh909.Wallpapr.desktop
           appstreamcli validate --no-net dist/io.github.amansingh909.Wallpapr.metainfo.xml
       - name: Shell scripts
-        run: for s in scripts/*.sh; do dash -n "$s"; done
+        # Each script is checked with the shell its first line names.
+        run: |
+          for s in scripts/*.sh; do
+            shell="$(head -n 1 "$s" | sed -e 's|^#! *||' -e 's|^/usr/bin/env ||' -e 's| .*||')"
+            "$shell" -n "$s"
+          done
       - run: cargo install cargo-deb --locked
       - name: Debian package
         run: |

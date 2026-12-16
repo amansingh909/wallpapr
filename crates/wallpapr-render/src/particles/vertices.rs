@@ -12,7 +12,7 @@ use super::system::ParticleSystem;
 pub struct ParticleVertex {
     /// `a_Position`: the particle's centre in system space.
     pub position: [f32; 3],
-    /// `a_TexCoordVec4`: corner uv, rotation around z, size (full width).
+    /// `a_TexCoordVec4`: corner uv, rotation around z, drawn width.
     pub tex: [f32; 4],
     /// `a_Color`: colour and alpha.
     pub color: [f32; 4],
@@ -21,6 +21,11 @@ pub struct ParticleVertex {
     /// `a_TexCoordC2`: rotation around x and y.
     pub c2: [f32; 2],
 }
+
+/// Wallpaper Engine draws a particle half as wide as its size value.
+/// linux-wallpaperengine feeds the same shader half the size too, and the
+/// GT-R preview's exhaust smoke matches it (checked 2026-12-15).
+pub const DRAWN_WIDTH: f32 = 0.5;
 
 /// Corner uvs in drawing order.
 const CORNERS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
@@ -40,7 +45,7 @@ pub fn build(sys: &ParticleSystem, out: &mut Vec<ParticleVertex>, indices: &mut 
         for [u, w] in CORNERS {
             out.push(ParticleVertex {
                 position: p.to_array(),
-                tex: [u, w, r.z, sys.size[i]],
+                tex: [u, w, r.z, sys.size[i] * DRAWN_WIDTH],
                 color: [c.x, c.y, c.z, sys.alpha[i]],
                 c1: [v.x, v.y, v.z, life],
                 c2: [r.x, r.y],
@@ -89,7 +94,8 @@ mod tests {
             assert_eq!(k.position, s.pos[0].to_array());
             assert_eq!([k.tex[0], k.tex[1]], c);
             assert_eq!(k.tex[2], 0.3);
-            assert_eq!(k.tex[3], 40.0);
+            // Drawn half as wide as the size value, as Wallpaper Engine does.
+            assert_eq!(k.tex[3], 20.0);
             assert_eq!(k.c2, [0.1, 0.2]);
             assert_eq!([k.c1[0], k.c1[1], k.c1[2]], s.vel[0].to_array());
             assert!((k.c1[3] - life).abs() < 1e-6);

@@ -148,8 +148,11 @@ fn single_particle_footprint() {
     .unwrap();
     let img = draw(&gl, &mut p, 400, 2);
     let (w, h) = lit_box(&img);
+    // A size of 100 draws 50 wide: Wallpaper Engine draws particles half as
+    // wide as their size value (linux-wallpaperengine does the same, and the
+    // GT-R preview's exhaust smoke matches it).
     assert!(
-        (96..=104).contains(&w) && (96..=104).contains(&h),
+        (47..=53).contains(&w) && (47..=53).contains(&h),
         "lit area {w}x{h}"
     );
     assert_eq!(gl.error(), None);

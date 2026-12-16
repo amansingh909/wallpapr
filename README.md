@@ -13,8 +13,43 @@ Wallpapr reads at run time.
 
 ## Status
 
-Early work. The current code renders scenes offscreen for testing; the
-desktop service comes next.
+Early work. Scene wallpapers with image layers, effects and particles play
+behind the desktop on every screen. Text, scripts, sound and parallax come
+next; videos, GIFs, images and shader wallpapers after that.
+
+## Running
+
+Install the service and the command:
+
+```
+cargo install --path crates/wallpaprd
+cargo install --path crates/wallpapr-cli
+mkdir -p ~/.config/systemd/user ~/.config/wallpapr
+cp dist/wallpaprd.service ~/.config/systemd/user/
+cp dist/config.example.toml ~/.config/wallpapr/config.toml
+systemctl --user daemon-reload
+systemctl --user enable --now wallpaprd
+```
+
+Edit `~/.config/wallpapr/config.toml` to point `assets` at Wallpaper
+Engine's assets folder and `library` at your wallpaper folders, then run
+`wallpapr reload`.
+
+Commands:
+
+- `wallpapr set <folder, name or title> [--screen NAME]` plays a wallpaper on
+  every screen, or on one.
+- `wallpapr status` shows each screen and what it is doing.
+- `wallpapr list` lists the library, with a reason next to anything that
+  cannot play yet.
+- `wallpapr pause`, `wallpapr resume`, `wallpapr clear [--screen NAME]`,
+  `wallpapr reload`, `wallpapr snapshot <SCREEN> <file.png>`, `wallpapr quit`.
+
+A screen pauses by itself when windows hide nearly all of it (on COSMIC),
+and wallpapers run at a lower frame rate and resolution on battery. Wallpapr
+draws on the background layer above COSMIC's own background; when wallpaprd
+stops or a screen is cleared, COSMIC's background shows again. Logs go to
+the journal: `journalctl --user -u wallpaprd`.
 
 ## Building
 

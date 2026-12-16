@@ -1,0 +1,29 @@
+# Wallpapr settings: ~/.config/wallpapr/config.toml
+# Run `wallpapr reload` after editing.
+
+# Wallpaper Engine's assets folder. Without it Wallpapr looks in the usual
+# Steam install folders.
+# assets = "~/.steam/steam/steamapps/common/wallpaper_engine/assets"
+
+# Folders of wallpapers. ~/.local/share/wallpapr/library is always included.
+library = []
+
+# Frames per second while on AC.
+fps = 30
+
+# "auto" renders on the GPU the desktop uses; "nvidia" also allows the
+# NVIDIA driver.
+gpu = "auto"
+
+[pause]
+# Pause a screen when windows hide at least covered_fraction of it.
+covered = true
+covered_fraction = 0.95
+# Pause on battery below this percent; 0 never pauses.
+battery_below = 0
+
+[battery]
+fps = 15
+# Scenes render at this fraction of the screen size on battery.
+render_scale = 0.75
+max_particles = 1000

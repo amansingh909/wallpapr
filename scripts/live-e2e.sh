@@ -1,0 +1,116 @@
+#!/bin/bash
+# End-to-end check of wallpaprd on the running desktop. It shows the GT-R
+# test scene on every screen for under a minute, then stops the daemon,
+# which brings back COSMIC's own background. Needs WALLPAPR_LIVE=1 and the
+# test data variables (WALLPAPR_TESTDATA, WALLPAPR_ASSETS).
+set -euo pipefail
+
+if [ "${WALLPAPR_LIVE:-}" != 1 ]; then
+    echo "skipped: set WALLPAPR_LIVE=1 to run against the desktop"
+    exit 0
+fi
+: "${WALLPAPR_TESTDATA:?}" "${WALLPAPR_ASSETS:?}" "${WAYLAND_DISPLAY:?}" "${XDG_RUNTIME_DIR:?}"
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+cargo build -q --release -p wallpaprd -p wallpapr-cli -p wallpapr-verify
+
+T=$(mktemp -d)
+mkdir -p "$T/run" "$T/config/wallpapr" "$T/state" "$T/data" "$T/web"
+cat > "$T/config/wallpapr/config.toml" <<EOF
+assets = "$WALLPAPR_ASSETS"
+library = ["$WALLPAPR_TESTDATA"]
+[pause]
+covered = false
+EOF
+printf '%s\n' '{"title":"Web Test","type":"web","file":"index.html"}' > "$T/web/project.json"
+
+DISPLAY_SOCK="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+export XDG_RUNTIME_DIR="$T/run" WAYLAND_DISPLAY="$DISPLAY_SOCK"
+export XDG_CONFIG_HOME="$T/config" XDG_STATE_HOME="$T/state" XDG_DATA_HOME="$T/data"
+
+target/release/wallpaprd 2> "$T/daemon.log" &
+PID=$!
+cleanup() {
+    kill "$PID" 2> /dev/null || true
+    wait "$PID" 2> /dev/null || true
+}
+trap cleanup EXIT
+
+W() { target/release/wallpapr "$@"; }
+V() { target/release/wallpapr-verify "$@"; }
+ok() { echo "ok: $*"; }
+fail() {
+    echo "FAIL: $*"
+    echo "--- daemon log"
+    tail -30 "$T/daemon.log"
+    exit 1
+}
+
+for _ in $(seq 100); do
+    [ -S "$T/run/wallpapr.sock" ] && break
+    sleep 0.1
+done
+[ -S "$T/run/wallpapr.sock" ] || fail "the daemon did not start"
+ok "daemon started"
+
+W set gtr > /dev/null || fail "set gtr"
+sleep 3
+W --json status > "$T/status.json"
+python3 -I - "$T/status.json" <<'EOF' || fail "status after set"
+import json, sys, pathlib
+s = json.load(open(sys.argv[1]))["data"]
+screens = s["screens"]
+assert screens, s
+assert all(x["state"] == "showing" for x in screens), screens
+ids = {x["instance"] for x in screens}
+assert len(ids) == 1 and None not in ids, ids
+node = pathlib.Path(s["gpu"]).name
+vendor = pathlib.Path(f"/sys/class/drm/{node}/device/vendor").read_text().strip()
+assert vendor != "0x10de", f"{node} is the NVIDIA GPU"
+print("   ", ", ".join(f"{x['name']} {x['size'][0]}x{x['size'][1]} {x['fps']:.1f} fps" for x in screens), "on", s["gpu"])
+EOF
+ok "both screens show one shared GT-R on a non-NVIDIA GPU"
+
+python3 -I -c 'import json,sys; [print(x["name"], x["size"][0], x["size"][1]) for x in json.load(open(sys.argv[1]))["data"]["screens"]]' "$T/status.json" |
+    while read -r name w h; do
+        W snapshot "$name" "$T/$name.png" > /dev/null || fail "snapshot $name"
+        V render gtr --width "$w" --height "$h" --out "$T/$name-ref.png" > /dev/null 2>&1 || fail "offscreen render $name"
+        score=$(V score "$T/$name.png" "$T/$name-ref.png")
+        case "$score" in
+            *pass*) ok "$name snapshot matches the offscreen render ($score)" ;;
+            *) fail "$name snapshot differs: $score" ;;
+        esac
+    done
+
+if ls -l "/proc/$PID/fd" 2> /dev/null | grep -E 'nvidia|renderD129' > /dev/null; then
+    fail "the daemon opened an NVIDIA device"
+fi
+ok "no NVIDIA device open"
+
+W pause > /dev/null || fail "pause"
+W --json status | grep -q '"state": "paused: paused by you"' || fail "pause shows in status"
+W resume > /dev/null || fail "resume"
+sleep 1
+W --json status | grep -q '"state": "showing"' || fail "resume shows in status"
+ok "pause and resume"
+
+if W set "$T/web" 2> "$T/web.err"; then fail "a web wallpaper was accepted"; fi
+grep -q "phase 6" "$T/web.err" || fail "the web refusal names its reason: $(cat "$T/web.err")"
+W --json status | grep -q '"title": "Nissan GT-R35"' || fail "GT-R kept after the refused set"
+ok "unsupported wallpaper refused, GT-R kept"
+
+W clear > /dev/null || fail "clear"
+W --json status | grep -q '"state": "no wallpaper"' || fail "clear shows in status"
+ok "clear"
+
+W quit > /dev/null || fail "quit"
+for _ in $(seq 20); do
+    kill -0 "$PID" 2> /dev/null || break
+    sleep 0.1
+done
+kill -0 "$PID" 2> /dev/null && fail "still running 2 s after quit"
+[ -e "$T/run/wallpapr.sock" ] && fail "the socket file is left behind"
+ok "quit"
+rm -rf "$T"
+echo "all checks passed"

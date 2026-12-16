@@ -3,21 +3,26 @@
 use anyhow::{Context as _, anyhow};
 use khronos_egl as egl;
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState, Region};
+use smithay_client_toolkit::foreign_toplevel_list::{
+    ForeignToplevelList, ForeignToplevelListHandler,
+};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
-    LayerSurfaceConfigure,
+    LayerSurfaceConfigure, SurfaceKind,
 };
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_layer, delegate_output, delegate_registry, registry_handlers,
+    delegate_compositor, delegate_foreign_toplevel_list, delegate_layer, delegate_output,
+    delegate_registry, registry_handlers,
 };
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_output::{self, Transform, WlOutput};
 use wayland_client::protocol::wl_surface::WlSurface;
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_egl::WlEglSurface;
+use wayland_protocols::ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{
     self, WpFractionalScaleV1,
@@ -25,7 +30,12 @@ use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1:
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 
+use crate::cosmic::overlap_notify::zcosmic_overlap_notification_v1::{
+    self, ZcosmicOverlapNotificationV1,
+};
+use crate::cosmic::overlap_notify::zcosmic_overlap_notify_v1::ZcosmicOverlapNotifyV1;
 use crate::gl::WindowGl;
+use crate::overlap::{OverlapTracker, Rect, covered_fraction};
 
 /// Something that happened on the desktop.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +69,7 @@ pub fn buffer_size(logical: (u32, u32), scale_120: u32) -> (u32, u32) {
 
 struct Shown {
     layer: LayerSurface,
+    overlap: Option<ZcosmicOverlapNotificationV1>,
     fractional: Option<WpFractionalScaleV1>,
     viewport: Option<WpViewport>,
     window: Option<WlEglSurface>,
@@ -76,19 +87,28 @@ struct Screen {
     /// Preferred fractional scale times 120, when the compositor sends one.
     fractional_120: Option<u32>,
     shown: Option<Shown>,
+    tracker: OverlapTracker,
+    /// The covered fraction last reported, and whether it may have changed.
+    coverage: f32,
+    coverage_dirty: bool,
 }
 
 pub struct Desktop {
+    /// First, so EGL is torn down while the Wayland display still lives.
+    gl: WindowGl,
     registry: RegistryState,
     outputs: OutputState,
     compositor: CompositorState,
     layer_shell: LayerShell,
     fractional: Option<WpFractionalScaleManagerV1>,
     viewporter: Option<WpViewporter>,
+    toplevels: ForeignToplevelList,
+    overlap_notify: Option<ZcosmicOverlapNotifyV1>,
     qh: QueueHandle<Desktop>,
     screens: Vec<Screen>,
     events: Vec<DesktopEvent>,
-    gl: WindowGl,
+    /// Last, so the display outlives everything above.
+    _conn: Connection,
 }
 
 /// Connects to the compositor, binds what Wallpapr needs and makes the GL
@@ -104,19 +124,28 @@ pub fn connect() -> anyhow::Result<(Connection, EventQueue<Desktop>, Desktop)> {
         .bind::<WpFractionalScaleManagerV1, _, _>(&qh, 1..=1, ())
         .ok();
     let viewporter = globals.bind::<WpViewporter, _, _>(&qh, 1..=1, ()).ok();
+    // Overlap reports name windows by these handles, so the list is bound
+    // even though Wallpapr does not read it otherwise.
+    let toplevels = ForeignToplevelList::new(&globals, &qh);
+    let overlap_notify = globals
+        .bind::<ZcosmicOverlapNotifyV1, _, _>(&qh, 1..=1, ())
+        .ok();
     let wl_display = conn.backend().display_ptr() as *mut std::ffi::c_void;
     let gl = WindowGl::new(wl_display)?;
     let mut desktop = Desktop {
+        gl,
         registry: RegistryState::new(&globals),
         outputs,
         compositor,
         layer_shell,
         fractional,
         viewporter,
+        toplevels,
+        overlap_notify,
         qh,
         screens: Vec::new(),
         events: Vec::new(),
-        gl,
+        _conn: conn.clone(),
     };
     queue.roundtrip(&mut desktop)?;
     queue.roundtrip(&mut desktop)?;
@@ -220,6 +249,7 @@ impl Desktop {
         layer.commit();
         self.screens[i].shown = Some(Shown {
             layer,
+            overlap: None,
             fractional,
             viewport,
             window: None,
@@ -238,10 +268,15 @@ impl Desktop {
             && let Some(sh) = self.screens[i].shown.take()
         {
             self.drop_shown(sh);
+            self.screens[i].tracker.clear();
+            self.screens[i].coverage_dirty = true;
         }
     }
 
     fn drop_shown(&self, mut sh: Shown) {
+        if let Some(o) = sh.overlap.take() {
+            o.destroy();
+        }
         // The EGL surface goes before the wl_egl_window and the wl_surface.
         if let Some(s) = sh.egl.take() {
             self.gl.destroy_surface(s);
@@ -305,7 +340,15 @@ impl Desktop {
         let wl = sh.layer.wl_surface().clone();
         wl.frame(&self.qh, wl.clone());
         sh.awaiting_frame = true;
-        self.gl.swap(surface)
+        self.gl.swap(surface)?;
+        // COSMIC attaches overlap reports only to a surface that has shown
+        // a frame, so the request waits for the first one.
+        if sh.overlap.is_none()
+            && let (Some(n), SurfaceKind::Wlr(wlr)) = (&self.overlap_notify, sh.layer.kind())
+        {
+            sh.overlap = Some(n.notify_on_overlap(wlr, &self.qh, name.to_string()));
+        }
+        Ok(())
     }
 
     /// The current surface's back buffer, top row first. Call before
@@ -323,7 +366,39 @@ impl Desktop {
         self.gl.error()
     }
 
+    /// Whether the compositor reports what overlaps a surface.
+    pub fn has_overlap_notify(&self) -> bool {
+        self.overlap_notify.is_some()
+    }
+
+    /// The fraction of a shown screen that windows hide.
+    pub fn coverage(&self, name: &str) -> f32 {
+        self.index(name).map_or(0.0, |i| self.fraction(i))
+    }
+
+    fn fraction(&self, i: usize) -> f32 {
+        let s = &self.screens[i];
+        match s.shown.as_ref().and_then(|sh| sh.logical) {
+            Some(logical) => covered_fraction(logical, &s.tracker.rects()),
+            None => 0.0,
+        }
+    }
+
+    /// Events since the last call, ending with one `CoverageChanged` for
+    /// each screen whose covered fraction changed.
     pub fn take_events(&mut self) -> Vec<DesktopEvent> {
+        for i in 0..self.screens.len() {
+            if !self.screens[i].coverage_dirty {
+                continue;
+            }
+            self.screens[i].coverage_dirty = false;
+            let f = self.fraction(i);
+            if (f - self.screens[i].coverage).abs() > 1e-4 {
+                self.screens[i].coverage = f;
+                let name = self.screens[i].name.clone();
+                self.events.push(DesktopEvent::CoverageChanged(name, f));
+            }
+        }
         std::mem::take(&mut self.events)
     }
 
@@ -478,6 +553,9 @@ impl OutputHandler for Desktop {
             name: name.clone(),
             fractional_120: None,
             shown: None,
+            tracker: OverlapTracker::default(),
+            coverage: 0.0,
+            coverage_dirty: false,
         });
         self.events.push(DesktopEvent::ScreenAdded(name));
     }
@@ -563,6 +641,103 @@ impl Dispatch<WpFractionalScaleV1, String> for Desktop {
     }
 }
 
+impl Dispatch<ZcosmicOverlapNotificationV1, String> for Desktop {
+    fn event(
+        state: &mut Self,
+        _: &ZcosmicOverlapNotificationV1,
+        event: zcosmic_overlap_notification_v1::Event,
+        name: &String,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some(i) = state.index(name) else {
+            return;
+        };
+        let t = &mut state.screens[i].tracker;
+        use zcosmic_overlap_notification_v1::Event as E;
+        match event {
+            E::ToplevelEnter {
+                toplevel,
+                x,
+                y,
+                width,
+                height,
+            } => t.toplevel_enter(
+                toplevel.id().protocol_id(),
+                Rect {
+                    x,
+                    y,
+                    w: width,
+                    h: height,
+                },
+            ),
+            E::ToplevelLeave { toplevel } => t.toplevel_leave(toplevel.id().protocol_id()),
+            E::LayerEnter {
+                identifier,
+                layer,
+                x,
+                y,
+                width,
+                height,
+                ..
+            } => {
+                let layer = match layer {
+                    WEnum::Value(v) => u32::from(v),
+                    WEnum::Unknown(u) => u,
+                };
+                t.layer_enter(
+                    &identifier,
+                    layer,
+                    Rect {
+                        x,
+                        y,
+                        w: width,
+                        h: height,
+                    },
+                );
+            }
+            E::LayerLeave { identifier } => t.layer_leave(&identifier),
+        }
+        state.screens[i].coverage_dirty = true;
+    }
+}
+
+impl ForeignToplevelListHandler for Desktop {
+    fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelList {
+        &mut self.toplevels
+    }
+
+    fn new_toplevel(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: ExtForeignToplevelHandleV1,
+    ) {
+    }
+
+    fn update_toplevel(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: ExtForeignToplevelHandleV1,
+    ) {
+    }
+
+    fn toplevel_closed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        handle: ExtForeignToplevelHandleV1,
+    ) {
+        let id = handle.id().protocol_id();
+        for s in &mut self.screens {
+            s.tracker.toplevel_closed(id);
+            s.coverage_dirty = true;
+        }
+    }
+}
+
+wayland_client::delegate_noop!(Desktop: ignore ZcosmicOverlapNotifyV1);
 wayland_client::delegate_noop!(Desktop: ignore WpFractionalScaleManagerV1);
 wayland_client::delegate_noop!(Desktop: ignore WpViewporter);
 wayland_client::delegate_noop!(Desktop: ignore WpViewport);
@@ -571,6 +746,7 @@ delegate_compositor!(Desktop);
 delegate_output!(Desktop);
 delegate_layer!(Desktop);
 delegate_registry!(Desktop);
+delegate_foreign_toplevel_list!(Desktop);
 
 impl ProvidesRegistryState for Desktop {
     fn registry(&mut self) -> &mut RegistryState {

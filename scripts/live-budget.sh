@@ -53,18 +53,22 @@ stop_wallpaprd() {
     wait "$PID" 2> /dev/null || true
     PID=""
 }
+# True when every screen's state starts with $1.
+all_state() {
+    W --json status | python3 -I -c '
+import json, sys
+s = json.load(sys.stdin)["data"]["screens"]
+sys.exit(0 if s and all(x["state"].startswith(sys.argv[1]) for x in s) else 1)' "$1"
+}
 # Waits up to $2 seconds until every screen's state has started with $1
-# for 5 seconds in a row. (Right after start, before the first cover
-# report arrives, every screen briefly says showing.)
+# for 10 seconds in a row. (Cover reports can arrive some seconds after
+# start, so a screen may say showing before it says covered.)
 wait_state() {
     local steady=0
     for _ in $(seq "$2"); do
-        if W --json status | python3 -I -c '
-import json, sys
-s = json.load(sys.stdin)["data"]["screens"]
-sys.exit(0 if s and all(x["state"].startswith(sys.argv[1]) for x in s) else 1)' "$1"; then
+        if all_state "$1"; then
             steady=$((steady + 1))
-            [ "$steady" -ge 5 ] && return 0
+            [ "$steady" -ge 10 ] && return 0
         else
             steady=0
         fi
@@ -79,10 +83,19 @@ case "$PART" in
 visible)
     log "== $(date -Is) visible, GT-R on every screen"
     start_wallpaprd
-    wait_state showing 1800
-    sleep 20
-    wait_state showing 5
-    log "wallpaprd: $(scripts/measure.py 60 wallpaprd)"
+    # Measure only a minute in which every screen showed the wallpaper the
+    # whole time; start over when a window covered one.
+    deadline=$((SECONDS + 1800))
+    while :; do
+        [ "$SECONDS" -lt "$deadline" ] || { echo "gave up waiting for uncovered screens"; exit 1; }
+        wait_state showing 1800
+        sleep 20
+        all_state showing || continue
+        result=$(scripts/measure.py 60 wallpaprd)
+        all_state showing && break
+        echo "a screen was covered during the measurement; measuring again"
+    done
+    log "wallpaprd: $result"
     W status | tee -a "$OUT"
     stop_wallpaprd
 

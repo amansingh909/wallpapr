@@ -117,7 +117,7 @@ W --json status | grep -q '"state": "showing"' || fail "resume shows in status"
 ok "pause and resume"
 
 if W set "$T/web" 2> "$T/web.err"; then fail "a web wallpaper was accepted"; fi
-grep -q "phase 6" "$T/web.err" || fail "the web refusal names its reason: $(cat "$T/web.err")"
+grep -q "web wallpapers are not supported yet" "$T/web.err" || fail "the web refusal names its reason: $(cat "$T/web.err")"
 W --json status | grep -q '"title": "Nissan GT-R35"' || fail "GT-R kept after the refused set"
 ok "unsupported wallpaper refused, GT-R kept"
 

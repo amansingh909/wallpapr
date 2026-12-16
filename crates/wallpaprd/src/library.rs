@@ -16,11 +16,11 @@ fn entry(dir: &Path) -> LibraryEntry {
                 WallpaperKind::Scene => ("scene".to_string(), None),
                 WallpaperKind::Video => (
                     "video".to_string(),
-                    Some("video wallpapers come in phase 3".to_string()),
+                    Some("video wallpapers are not supported yet".to_string()),
                 ),
                 WallpaperKind::Web => (
                     "web".to_string(),
-                    Some("web wallpapers come in phase 6".to_string()),
+                    Some("web wallpapers are not supported yet".to_string()),
                 ),
                 WallpaperKind::Application => (
                     "application".to_string(),

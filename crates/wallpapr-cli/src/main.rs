@@ -62,6 +62,13 @@ fn show(req: &Request, reply: &Reply) {
 }
 
 fn main() -> ExitCode {
+    // Like other command-line tools, end quietly when the reader goes away
+    // (`wallpapr list | head`); Rust ignores SIGPIPE by default, which turns
+    // a closed pipe into a panic.
+    // SAFETY: called first thing in main, before any other thread exists.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     let cwd = std::env::current_dir().unwrap_or_default();
     let req = to_request(&cli.command, &cwd);

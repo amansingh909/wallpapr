@@ -228,11 +228,11 @@ fn scan_marks_kinds() {
     assert!(old.playable && old.kind == "scene" && old.title == "Old Scene");
     assert_eq!(
         get("vid").reason.as_deref(),
-        Some("video wallpapers come in phase 3")
+        Some("video wallpapers are not supported yet")
     );
     assert_eq!(
         get("web").reason.as_deref(),
-        Some("web wallpapers come in phase 6")
+        Some("web wallpapers are not supported yet")
     );
     assert_eq!(
         get("app").reason.as_deref(),

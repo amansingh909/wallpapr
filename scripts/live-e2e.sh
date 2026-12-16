@@ -63,14 +63,19 @@ s = json.load(open(sys.argv[1]))["data"]
 screens = s["screens"]
 assert screens, s
 assert all(x["state"] == "showing" for x in screens), screens
-ids = {x["instance"] for x in screens}
-assert len(ids) == 1 and None not in ids, ids
+# Screens of the same size share a render; different sizes each get one.
+assert None not in [x["instance"] for x in screens], screens
+by_size = {}
+for x in screens:
+    by_size.setdefault(tuple(x["size"]), set()).add(x["instance"])
+assert all(len(v) == 1 for v in by_size.values()), by_size
+assert len({i for v in by_size.values() for i in v}) == len(by_size), by_size
 node = pathlib.Path(s["gpu"]).name
 vendor = pathlib.Path(f"/sys/class/drm/{node}/device/vendor").read_text().strip()
 assert vendor != "0x10de", f"{node} is the NVIDIA GPU"
 print("   ", ", ".join(f"{x['name']} {x['size'][0]}x{x['size'][1]} {x['fps']:.1f} fps" for x in screens), "on", s["gpu"])
 EOF
-ok "both screens show one shared GT-R on a non-NVIDIA GPU"
+ok "every screen shows GT-R at its own size on a non-NVIDIA GPU"
 
 python3 -I -c 'import json,sys; [print(x["name"], x["size"][0], x["size"][1]) for x in json.load(open(sys.argv[1]))["data"]["screens"]]' "$T/status.json" |
     while read -r name w h; do

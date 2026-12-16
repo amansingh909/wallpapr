@@ -121,7 +121,18 @@ impl Instances {
         let mut old: Vec<Instance> = std::mem::take(&mut self.list);
         let mut errors = Vec::new();
         for g in groups {
-            let inst = match old.iter().position(|i| i.wallpaper == g.wallpaper) {
+            // Prefer the render that already served these screens, then one
+            // of the same size, so a screen keeps its own animation.
+            let pos = old
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.wallpaper == g.wallpaper)
+                .max_by_key(|(_, i)| {
+                    let shared = i.screens.iter().filter(|s| g.screens.contains(s)).count();
+                    (shared, i.size == g.size)
+                })
+                .map(|(pos, _)| pos);
+            let inst = match pos {
                 Some(pos) => Ok(old.remove(pos)),
                 None => self.load_instance(gl, &g.wallpaper, assets, opts),
             };

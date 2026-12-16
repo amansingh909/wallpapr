@@ -42,12 +42,16 @@ fn apply_loads_and_shares() {
         &opts,
     );
     assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(inst.count(), 1);
-    let id = inst.instance_of("eDP-1").unwrap();
-    assert_eq!(inst.instance_of("HDMI-A-2"), Some(id));
-    let drawn = inst.draw(gl.gl(), id, Instant::now(), 1.0).unwrap();
+    // Different sizes: one render per screen, each at its own size.
+    assert_eq!(inst.count(), 2);
+    let small = inst.instance_of("eDP-1").unwrap();
+    let big = inst.instance_of("HDMI-A-2").unwrap();
+    assert_ne!(small, big);
+    let drawn = inst.draw(gl.gl(), big, Instant::now(), 1.0).unwrap();
     assert_eq!((drawn.width, drawn.height), (2560, 1440));
-    let drawn = inst.draw(gl.gl(), id, Instant::now(), 0.5).unwrap();
+    let drawn = inst.draw(gl.gl(), small, Instant::now(), 1.0).unwrap();
+    assert_eq!((drawn.width, drawn.height), (1920, 1080));
+    let drawn = inst.draw(gl.gl(), big, Instant::now(), 0.5).unwrap();
     assert_eq!((drawn.width, drawn.height), (1280, 720));
     assert_eq!(gl.error(), None);
     inst.destroy(gl.gl());

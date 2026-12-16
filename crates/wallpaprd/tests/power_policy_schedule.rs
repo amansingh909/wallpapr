@@ -149,13 +149,14 @@ fn screen_removed_regroups() {
         view("eDP-1", (1920, 1080), Some("/w/gtr")),
         view("HDMI-A-2", (2560, 1440), Some("/w/gtr")),
     ];
+    // Screens of different sizes each get their own render at their own
+    // size: a render scaled down to a smaller screen loses its sharpness.
     let g = group(&both);
-    assert_eq!(g.len(), 1);
+    assert_eq!(g.len(), 2);
     assert_eq!(g[0].size, (2560, 1440));
-    assert_eq!(
-        g[0].screens,
-        vec!["HDMI-A-2".to_string(), "eDP-1".to_string()]
-    );
+    assert_eq!(g[0].screens, vec!["HDMI-A-2".to_string()]);
+    assert_eq!(g[1].size, (1920, 1080));
+    assert_eq!(g[1].screens, vec!["eDP-1".to_string()]);
     let g = group(&both[..1]);
     assert_eq!(g.len(), 1);
     assert_eq!(g[0].size, (1920, 1080));
@@ -255,4 +256,14 @@ fn removed_screen_forgets_coverage() {
     c.apply(&DesktopEvent::CoverageChanged("HDMI-A-2".into(), 0.97));
     c.forget("HDMI-A-2");
     assert_eq!(c.get("HDMI-A-2"), 0.0);
+}
+
+#[test]
+fn same_size_screens_share() {
+    let g = group(&[
+        view("DP-1", (1920, 1080), Some("/w/gtr")),
+        view("DP-2", (1920, 1080), Some("/w/gtr")),
+    ]);
+    assert_eq!(g.len(), 1);
+    assert_eq!(g[0].screens, vec!["DP-1".to_string(), "DP-2".to_string()]);
 }

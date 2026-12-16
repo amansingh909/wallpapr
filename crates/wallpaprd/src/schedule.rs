@@ -16,44 +16,33 @@ pub struct ScreenView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub wallpaper: PathBuf,
-    /// The largest member's size; the others get it scaled down.
+    /// The size every member has.
     pub size: (u32, u32),
     pub screens: Vec<String>,
 }
 
-fn aspect(size: (u32, u32)) -> f64 {
-    size.0.max(1) as f64 / size.1.max(1) as f64
-}
-
-/// Groups screens by wallpaper: screens with the same wallpaper whose
-/// shapes differ by at most 1% share one render.
+/// Groups screens by wallpaper and size: only screens of the same size
+/// share a render. A render scaled down to a smaller screen loses most of
+/// its fine detail, so each size gets its own render.
 pub fn group(screens: &[ScreenView]) -> Vec<Group> {
     let mut sorted: Vec<&ScreenView> = screens.iter().filter(|s| s.wallpaper.is_some()).collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
-    let mut groups: Vec<(f64, Group)> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
     for s in sorted {
         let wp = s.wallpaper.clone().unwrap();
-        let a = aspect(s.size);
-        if let Some((_, g)) = groups
+        match groups
             .iter_mut()
-            .find(|(ga, g)| g.wallpaper == wp && (a / ga - 1.0).abs() <= 0.01)
+            .find(|g| g.wallpaper == wp && g.size == s.size)
         {
-            g.screens.push(s.name.clone());
-            if s.size.0 as u64 * s.size.1 as u64 > g.size.0 as u64 * g.size.1 as u64 {
-                g.size = s.size;
-            }
-        } else {
-            groups.push((
-                a,
-                Group {
-                    wallpaper: wp,
-                    size: s.size,
-                    screens: vec![s.name.clone()],
-                },
-            ));
+            Some(g) => g.screens.push(s.name.clone()),
+            None => groups.push(Group {
+                wallpaper: wp,
+                size: s.size,
+                screens: vec![s.name.clone()],
+            }),
         }
     }
-    groups.into_iter().map(|(_, g)| g).collect()
+    groups
 }
 
 /// Shader time wraps at this many seconds so `f32` stays precise.

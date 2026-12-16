@@ -8,13 +8,14 @@ use wallpapr_ipc::{Reply, Request, ScreenStatus, Status};
 use wallpapr_render::LoadOptions;
 use wallpapr_wayland::{Desktop, DesktopEvent};
 
-use crate::config::{Config, resolve_assets};
+use crate::config::{load as load_config, resolve_assets};
 use crate::instances::Instances;
 use crate::library::{library_folders, resolve, scan};
 use crate::policy::{Coverage, PauseReason, Profile, pause_reason, profile};
 use crate::power::{PowerState, read_power};
 use crate::schedule::{ScreenView, group, next_wake};
 use crate::state::State;
+use wallpapr_ipc::Settings;
 
 /// Where the service keeps and finds things.
 #[derive(Debug, Clone)]
@@ -47,7 +48,7 @@ impl Paths {
 
 pub struct Service {
     pub paths: Paths,
-    pub config: Config,
+    pub config: Settings,
     pub config_error: Option<String>,
     pub state: State,
     pub desktop: Desktop,
@@ -64,7 +65,7 @@ pub struct Service {
 impl Service {
     pub fn new(
         paths: Paths,
-        config: Config,
+        config: Settings,
         config_error: Option<String>,
         mut desktop: Desktop,
     ) -> anyhow::Result<Service> {
@@ -118,7 +119,7 @@ impl Service {
         } else {
             0.0
         };
-        pause_reason(self.state.paused, covered, &self.power, &self.config.pause)
+        pause_reason(self.state.paused, covered, &self.power, &self.config)
     }
 
     /// Matches screens, saved wallpapers and loaded instances, and shows or
@@ -438,7 +439,7 @@ impl Service {
                 }
             }
             Request::Reload => {
-                let (config, err) = Config::load(&self.paths.config, &self.paths.home);
+                let (config, err) = load_config(&self.paths.config, &self.paths.home);
                 self.config = config;
                 self.config_error = err.clone();
                 self.regroup();

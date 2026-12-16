@@ -121,6 +121,136 @@ pub struct LibraryEntry {
     pub reason: Option<String>,
 }
 
+/// What happens to a screen when a rule applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// Keep running.
+    Run,
+    /// Freeze; the wallpaper stays loaded.
+    Pause,
+    /// Unload; the desktop's own background shows.
+    Stop,
+}
+
+/// What happens on battery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BatteryAction {
+    Run,
+    /// Lower frame rate, resolution and particle count.
+    Saver,
+    Pause,
+    Stop,
+}
+
+/// Which GPU drivers EGL may load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gpu {
+    /// Mesa only: the GPU the desktop uses.
+    Integrated,
+    /// Let the NVIDIA driver load too.
+    Nvidia,
+}
+
+/// How wallpapers run in battery saver mode.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BatterySaver {
+    pub fps: u32,
+    pub render_scale: f32,
+    pub max_particles: u32,
+}
+
+impl Default for BatterySaver {
+    fn default() -> BatterySaver {
+        BatterySaver {
+            fps: 15,
+            render_scale: 0.75,
+            max_particles: 1000,
+        }
+    }
+}
+
+/// Every setting: the config file's format and what the app sends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    /// Wallpaper Engine's assets folder.
+    pub assets: Option<PathBuf>,
+    /// Folders of wallpapers, besides the data folder's own library.
+    pub library: Vec<PathBuf>,
+    pub fps: u32,
+    /// Scenes render at this fraction of the screen size on AC.
+    pub render_scale: f32,
+    pub particles: bool,
+    /// Default particle speed: 1.0 is each scene's own.
+    pub particle_speed: f32,
+    /// Default particle size: 1.0 is each scene's own.
+    pub particle_size: f32,
+    pub gpu: Gpu,
+    /// A window is fullscreen on the screen.
+    pub fullscreen: Action,
+    /// A window is maximized on the screen.
+    pub maximized: Action,
+    /// Windows hide at least `covered_fraction` of the screen.
+    pub covered: Action,
+    pub covered_fraction: f32,
+    /// Another app is focused on the screen.
+    pub focused: Action,
+    /// The focused window is on another screen.
+    pub unused_screen: Action,
+    pub on_battery: BatteryAction,
+    /// Pause on battery below this percent; 0 never pauses.
+    pub battery_below: u8,
+    pub saver: BatterySaver,
+    pub start_at_login: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            assets: None,
+            library: Vec::new(),
+            fps: 30,
+            render_scale: 1.0,
+            particles: true,
+            particle_speed: 1.0,
+            particle_size: 1.0,
+            gpu: Gpu::Integrated,
+            fullscreen: Action::Pause,
+            maximized: Action::Pause,
+            covered: Action::Pause,
+            covered_fraction: 0.95,
+            focused: Action::Run,
+            unused_screen: Action::Run,
+            on_battery: BatteryAction::Saver,
+            battery_below: 20,
+            saver: BatterySaver::default(),
+            start_at_login: false,
+        }
+    }
+}
+
+impl Settings {
+    /// Clamps every number to its range; non-finite values take the default.
+    pub fn validated(mut self) -> Settings {
+        let d = Settings::default();
+        let fin = |v: f32, default: f32| if v.is_finite() { v } else { default };
+        self.fps = self.fps.clamp(1, 144);
+        self.render_scale = fin(self.render_scale, d.render_scale).clamp(0.25, 1.0);
+        self.particle_speed = fin(self.particle_speed, d.particle_speed).clamp(0.05, 4.0);
+        self.particle_size = fin(self.particle_size, d.particle_size).clamp(0.1, 4.0);
+        self.covered_fraction = fin(self.covered_fraction, d.covered_fraction).clamp(0.5, 1.0);
+        self.battery_below = self.battery_below.min(100);
+        self.saver.fps = self.saver.fps.clamp(1, 144);
+        self.saver.render_scale =
+            fin(self.saver.render_scale, d.saver.render_scale).clamp(0.25, 1.0);
+        self
+    }
+}
+
 /// `$XDG_RUNTIME_DIR/wallpapr.sock`.
 pub fn socket_path() -> Result<PathBuf, IpcError> {
     socket_path_from(std::env::var_os("XDG_RUNTIME_DIR"))
@@ -188,6 +318,37 @@ pub fn parse_request(line: &str) -> Result<Request, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_validate_like_the_file() {
+        let mut s = Settings {
+            fps: 1000,
+            render_scale: f32::NAN,
+            particle_speed: f32::INFINITY,
+            particle_size: 0.0,
+            covered_fraction: 0.1,
+            battery_below: 250,
+            ..Settings::default()
+        };
+        s.saver.fps = 0;
+        s.saver.render_scale = 9.0;
+        let v = s.validated();
+        assert_eq!(v.fps, 144);
+        assert_eq!(v.render_scale, 1.0);
+        assert_eq!(v.particle_speed, 1.0);
+        assert_eq!(v.particle_size, 0.1);
+        assert_eq!(v.covered_fraction, 0.5);
+        assert_eq!(v.battery_below, 100);
+        assert_eq!(v.saver.fps, 1);
+        assert_eq!(v.saver.render_scale, 1.0);
+        assert_eq!(Settings::default().validated(), Settings::default());
+    }
+
+    #[test]
+    fn actions_order_by_strength() {
+        assert!(Action::Run < Action::Pause && Action::Pause < Action::Stop);
+        assert_eq!(serde_json::to_string(&Action::Run).unwrap(), "\"run\"");
+    }
 
     #[test]
     fn request_json_shape() {

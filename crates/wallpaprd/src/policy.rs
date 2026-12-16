@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use wallpapr_wayland::DesktopEvent;
 
-use crate::config::{Config, PauseRules};
 use crate::power::PowerState;
+use wallpapr_ipc::{Action, BatteryAction, Settings};
 
 /// How much of each screen windows hide, as the desktop last reported.
 /// A screen that goes away forgets its value, so it starts uncovered when
@@ -60,21 +60,19 @@ pub fn pause_reason(
     user_paused: bool,
     covered: f32,
     power: &PowerState,
-    rules: &PauseRules,
+    s: &Settings,
 ) -> Option<PauseReason> {
     if user_paused {
         return Some(PauseReason::User);
     }
-    if rules.covered && covered >= rules.covered_fraction {
+    if s.covered != Action::Run && covered >= s.covered_fraction {
         return Some(PauseReason::Covered);
     }
-    if rules.battery_below > 0
+    if s.battery_below > 0
         && !power.on_ac
-        && power
-            .battery_percent
-            .is_some_and(|p| p < rules.battery_below)
+        && power.battery_percent.is_some_and(|p| p < s.battery_below)
     {
-        return Some(PauseReason::Battery(rules.battery_below));
+        return Some(PauseReason::Battery(s.battery_below));
     }
     None
 }
@@ -88,18 +86,19 @@ pub struct Profile {
     pub max_particles: Option<u32>,
 }
 
-pub fn profile(cfg: &Config, power: &PowerState) -> Profile {
-    if power.on_ac {
+pub fn profile(s: &Settings, power: &PowerState) -> Profile {
+    let particles_off = (!s.particles).then_some(0);
+    if !power.on_ac && s.on_battery == BatteryAction::Saver {
         Profile {
-            fps: cfg.fps,
-            render_scale: 1.0,
-            max_particles: None,
+            fps: s.saver.fps,
+            render_scale: s.saver.render_scale,
+            max_particles: particles_off.or(Some(s.saver.max_particles)),
         }
     } else {
         Profile {
-            fps: cfg.battery.fps,
-            render_scale: cfg.battery.render_scale,
-            max_particles: Some(cfg.battery.max_particles),
+            fps: s.fps,
+            render_scale: s.render_scale,
+            max_particles: particles_off,
         }
     }
 }

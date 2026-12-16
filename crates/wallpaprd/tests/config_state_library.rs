@@ -1,8 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use wallpapr_ipc::{Action, BatteryAction, Gpu, Settings};
 use wallpapr_testdata::{require, wallpaper};
-use wallpaprd::config::{Config, GpuChoice, resolve_assets};
+use wallpaprd::config::{load as load_config, resolve_assets, save as save_config};
 use wallpaprd::library::{resolve, scan};
 use wallpaprd::state::State;
 
@@ -12,20 +13,53 @@ fn write(path: &Path, text: &str) {
 }
 
 #[test]
-fn defaults_when_missing() {
+fn defaults_match_the_design() {
     let dir = tempfile::tempdir().unwrap();
-    let (cfg, err) = Config::load(&dir.path().join("none.toml"), dir.path());
+    let (cfg, err) = load_config(&dir.path().join("none.toml"), dir.path());
     assert_eq!(err, None);
+    assert_eq!(cfg, Settings::default());
     assert_eq!(cfg.fps, 30);
-    assert_eq!(cfg.gpu, GpuChoice::Auto);
-    assert!(cfg.pause.covered);
-    assert_eq!(cfg.pause.covered_fraction, 0.95);
-    assert_eq!(cfg.pause.battery_below, 0);
-    assert_eq!(cfg.battery.fps, 15);
-    assert_eq!(cfg.battery.render_scale, 0.75);
-    assert_eq!(cfg.battery.max_particles, 1000);
+    assert_eq!(cfg.render_scale, 1.0);
+    assert!(cfg.particles);
+    assert_eq!((cfg.particle_speed, cfg.particle_size), (1.0, 1.0));
+    assert_eq!(cfg.gpu, Gpu::Integrated);
+    assert_eq!(cfg.fullscreen, Action::Pause);
+    assert_eq!(cfg.maximized, Action::Pause);
+    assert_eq!(cfg.covered, Action::Pause);
+    assert_eq!(cfg.covered_fraction, 0.95);
+    assert_eq!(cfg.focused, Action::Run);
+    assert_eq!(cfg.unused_screen, Action::Run);
+    assert_eq!(cfg.on_battery, BatteryAction::Saver);
+    assert_eq!(cfg.battery_below, 20);
+    assert_eq!(
+        (
+            cfg.saver.fps,
+            cfg.saver.render_scale,
+            cfg.saver.max_particles
+        ),
+        (15, 0.75, 1000)
+    );
+    assert!(!cfg.start_at_login);
     assert!(cfg.library.is_empty());
     assert_eq!(cfg.assets, None);
+}
+
+#[test]
+fn settings_round_trip_toml() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallpapr/config.toml");
+    let s = Settings {
+        fps: 60,
+        particle_speed: 0.2,
+        fullscreen: Action::Stop,
+        on_battery: BatteryAction::Pause,
+        library: vec![PathBuf::from("/w/one")],
+        ..Settings::default()
+    };
+    save_config(&path, &s).unwrap();
+    let (back, err) = load_config(&path, dir.path());
+    assert_eq!(err, None);
+    assert_eq!(back, s);
 }
 
 #[test]
@@ -33,7 +67,7 @@ fn typo_is_reported_and_defaults_used() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     write(&path, "fsp = 12\n");
-    let (cfg, err) = Config::load(&path, dir.path());
+    let (cfg, err) = load_config(&path, dir.path());
     let err = err.expect("a typo is an error");
     assert!(err.contains("fsp"), "{err}");
     assert_eq!(cfg.fps, 30);
@@ -45,16 +79,16 @@ fn values_clamped() {
     let path = dir.path().join("config.toml");
     write(
         &path,
-        "fps = 1000\ngpu = \"nvidia\"\n[pause]\ncovered_fraction = 0.1\nbattery_below = 250\n[battery]\nrender_scale = 3.0\nfps = 0\n",
+        "fps = 1000\ngpu = \"nvidia\"\ncovered_fraction = 0.1\nbattery_below = 250\n[saver]\nrender_scale = 3.0\nfps = 0\n",
     );
-    let (cfg, err) = Config::load(&path, dir.path());
+    let (cfg, err) = load_config(&path, dir.path());
     assert_eq!(err, None);
     assert_eq!(cfg.fps, 144);
-    assert_eq!(cfg.gpu, GpuChoice::Nvidia);
-    assert_eq!(cfg.pause.covered_fraction, 0.5);
-    assert_eq!(cfg.pause.battery_below, 100);
-    assert_eq!(cfg.battery.render_scale, 1.0);
-    assert_eq!(cfg.battery.fps, 1);
+    assert_eq!(cfg.gpu, Gpu::Nvidia);
+    assert_eq!(cfg.covered_fraction, 0.5);
+    assert_eq!(cfg.battery_below, 100);
+    assert_eq!(cfg.saver.render_scale, 1.0);
+    assert_eq!(cfg.saver.fps, 1);
 }
 
 #[test]
@@ -65,7 +99,7 @@ fn tilde_expands() {
         &path,
         "assets = \"~/we/assets\"\nlibrary = [\"~/walls\", \"/abs/walls\"]\n",
     );
-    let (cfg, err) = Config::load(&path, Path::new("/home/someone"));
+    let (cfg, err) = load_config(&path, Path::new("/home/someone"));
     assert_eq!(err, None);
     assert_eq!(cfg.assets, Some(PathBuf::from("/home/someone/we/assets")));
     assert_eq!(
@@ -81,7 +115,7 @@ fn tilde_expands() {
 fn assets_fallback_order() {
     let home = tempfile::tempdir().unwrap();
     let h = home.path();
-    let (mut cfg, _) = Config::load(&h.join("none.toml"), h);
+    let (mut cfg, _) = load_config(&h.join("none.toml"), h);
     assert_eq!(resolve_assets(&cfg, h), None);
     let flatpak = h.join(".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/wallpaper_engine/assets");
     fs::create_dir_all(&flatpak).unwrap();
@@ -280,29 +314,29 @@ fn clear_one_screen_after_set_all() {
 #[test]
 fn particle_speed_setting() {
     let dir = tempfile::tempdir().unwrap();
-    let (cfg, _) = Config::load(&dir.path().join("none.toml"), dir.path());
+    let (cfg, _) = load_config(&dir.path().join("none.toml"), dir.path());
     assert_eq!(cfg.particle_speed, 1.0);
     let path = dir.path().join("config.toml");
     write(&path, "particle_speed = 0.2\n");
-    assert_eq!(Config::load(&path, dir.path()).0.particle_speed, 0.2);
+    assert_eq!(load_config(&path, dir.path()).0.particle_speed, 0.2);
     write(&path, "particle_speed = 0\n");
-    assert_eq!(Config::load(&path, dir.path()).0.particle_speed, 0.05);
+    assert_eq!(load_config(&path, dir.path()).0.particle_speed, 0.05);
     write(&path, "particle_speed = 100\n");
-    assert_eq!(Config::load(&path, dir.path()).0.particle_speed, 4.0);
+    assert_eq!(load_config(&path, dir.path()).0.particle_speed, 4.0);
 }
 
 #[test]
 fn particle_size_setting() {
     let dir = tempfile::tempdir().unwrap();
-    let (cfg, _) = Config::load(&dir.path().join("none.toml"), dir.path());
+    let (cfg, _) = load_config(&dir.path().join("none.toml"), dir.path());
     assert_eq!(cfg.particle_size, 1.0);
     let path = dir.path().join("config.toml");
     write(&path, "particle_size = 0.6\n");
-    assert_eq!(Config::load(&path, dir.path()).0.particle_size, 0.6);
+    assert_eq!(load_config(&path, dir.path()).0.particle_size, 0.6);
     write(&path, "particle_size = 0\n");
-    assert_eq!(Config::load(&path, dir.path()).0.particle_size, 0.1);
+    assert_eq!(load_config(&path, dir.path()).0.particle_size, 0.1);
     write(&path, "particle_size = 9\n");
-    assert_eq!(Config::load(&path, dir.path()).0.particle_size, 4.0);
+    assert_eq!(load_config(&path, dir.path()).0.particle_size, 4.0);
 }
 
 #[test]
@@ -311,12 +345,13 @@ fn nan_settings_fall_back() {
     let path = dir.path().join("config.toml");
     write(
         &path,
-        "particle_speed = nan\nparticle_size = nan\n[pause]\ncovered_fraction = nan\n[battery]\nrender_scale = nan\n",
+        "particle_speed = nan\nparticle_size = nan\ncovered_fraction = nan\nrender_scale = nan\n[saver]\nrender_scale = nan\n",
     );
-    let (cfg, err) = Config::load(&path, dir.path());
+    let (cfg, err) = load_config(&path, dir.path());
     assert_eq!(err, None);
     assert_eq!(cfg.particle_speed, 1.0);
     assert_eq!(cfg.particle_size, 1.0);
-    assert_eq!(cfg.pause.covered_fraction, 0.95);
-    assert_eq!(cfg.battery.render_scale, 0.75);
+    assert_eq!(cfg.covered_fraction, 0.95);
+    assert_eq!(cfg.render_scale, 1.0);
+    assert_eq!(cfg.saver.render_scale, 0.75);
 }

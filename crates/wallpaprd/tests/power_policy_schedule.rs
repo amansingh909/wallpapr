@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use wallpapr_ipc::{Action, Settings};
 use wallpapr_wayland::DesktopEvent;
-use wallpaprd::config::Config;
 use wallpaprd::policy::{Coverage, PauseReason, Profile, pause_reason, profile};
 use wallpaprd::power::{PowerState, read_power};
 use wallpaprd::schedule::{Clock, ScreenView, group, next_wake};
@@ -72,9 +72,10 @@ fn no_battery_means_ac() {
 
 #[test]
 fn pause_order() {
-    let cfg = Config::default();
-    let mut rules = cfg.pause;
-    rules.battery_below = 20;
+    let mut rules = Settings {
+        battery_below: 20,
+        ..Settings::default()
+    };
     let low = PowerState {
         on_ac: false,
         battery_percent: Some(10),
@@ -99,7 +100,7 @@ fn pause_order() {
     assert_eq!(pause_reason(false, 0.94, &ac, &rules), None);
     rules.battery_below = 0;
     assert_eq!(pause_reason(false, 0.5, &low, &rules), None);
-    rules.covered = false;
+    rules.covered = Action::Run;
     assert_eq!(pause_reason(false, 1.0, &ac, &rules), None);
     assert_eq!(PauseReason::Covered.to_string(), "covered by windows");
     assert_eq!(PauseReason::User.to_string(), "paused by you");
@@ -108,7 +109,7 @@ fn pause_order() {
 
 #[test]
 fn profile_on_battery() {
-    let cfg = Config::default();
+    let cfg = Settings::default();
     let ac = PowerState {
         on_ac: true,
         battery_percent: Some(50),

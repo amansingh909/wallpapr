@@ -819,12 +819,11 @@ fn open_app() {
         .and_then(|e| e.parent().map(|d| d.join("wallpapr-app")))
         .filter(|p| p.is_file());
     let bin = beside.unwrap_or_else(|| "wallpapr-app".into());
-    match std::process::Command::new(&bin)
-        .stdin(std::process::Stdio::null())
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-    {
+        .stderr(std::process::Stdio::null());
+    match crate::process::spawn_clean(&mut cmd) {
         // Reaped when it closes; the window outlives nothing here.
         Ok(mut child) => {
             std::thread::spawn(move || child.wait());

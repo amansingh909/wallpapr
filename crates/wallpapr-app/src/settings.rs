@@ -1,7 +1,7 @@
 //! The Settings page: every Wallpapr setting, applied as it changes.
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -580,8 +580,9 @@ fn show(inner: &Rc<Inner>, s: &Settings, status: Option<&Status>) {
     inner.size.set_value(s.particle_size as f64);
     inner.login.set_active(s.start_at_login);
     inner.tray.set_active(s.tray);
+    let home = home_dir();
     inner.assets.set_text(&match &s.assets {
-        Some(p) => p.display().to_string(),
+        Some(p) => tilde(p, home.as_deref()),
         None => "Not set: Wallpapr looks in Steam's usual folders".to_string(),
     });
     inner
@@ -629,7 +630,7 @@ fn fill_folders(inner: &Rc<Inner>, folders: &[PathBuf]) {
         });
         inner
             .folders
-            .append(&row(&f.display().to_string(), None, &remove));
+            .append(&row(&tilde(f, home_dir().as_deref()), None, &remove));
     }
     let add = gtk::Button::with_label("Add folder");
     let w = Rc::downgrade(inner);
@@ -667,9 +668,35 @@ fn fill_folders(inner: &Rc<Inner>, folders: &[PathBuf]) {
     inner.folders.append(&row(hint, None, &add));
 }
 
+/// The user's home folder, from `HOME`.
+fn home_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(Into::into)
+}
+
+/// A path for showing: the home folder written as `~`.
+fn tilde(p: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|h| p.strip_prefix(h).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => p.display().to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_paths_show_with_a_tilde() {
+        let home = Some(Path::new("/home/u"));
+        assert_eq!(tilde(Path::new("/home/u/Wallpapers"), home), "~/Wallpapers");
+        assert_eq!(tilde(Path::new("/home/u"), home), "~");
+        assert_eq!(tilde(Path::new("/home/user2/x"), home), "/home/user2/x");
+        assert_eq!(tilde(Path::new("/usr/share/x"), home), "/usr/share/x");
+        assert_eq!(tilde(Path::new("/home/u/x"), None), "/home/u/x");
+    }
 
     #[test]
     fn action_index_round_trip() {

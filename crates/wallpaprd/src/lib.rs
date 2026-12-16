@@ -6,6 +6,7 @@ pub mod instances;
 pub mod library;
 pub mod policy;
 pub mod power;
+pub mod process;
 pub mod rules;
 pub mod schedule;
 pub mod service;

@@ -9,6 +9,9 @@
 #   live-budget.sh covered   wallpaprd with windows covering every screen
 #                            (waits until it says every screen is paused)
 #
+# SCREENS="eDP-1 ..." plays the scene only on those screens (default: every
+# screen); screens without a wallpaper are left out of every check.
+#
 # Results are appended to $OUT (default /tmp/wallpapr-budget.txt). The
 # anima part needs WALLPAPR_RESEARCH (the research folder with anima built
 # and sandbox-live.sh).
@@ -45,7 +48,11 @@ EOT
         [ -S "$T/run/wallpapr.sock" ] && break
         sleep 0.1
     done
-    W set gtr > /dev/null
+    if [ -n "${SCREENS:-}" ]; then
+        for s in $SCREENS; do W set gtr --screen "$s" > /dev/null; done
+    else
+        W set gtr > /dev/null
+    fi
 }
 W() { XDG_RUNTIME_DIR="$T/run" target/release/wallpapr "$@"; }
 stop_wallpaprd() {
@@ -53,11 +60,11 @@ stop_wallpaprd() {
     wait "$PID" 2> /dev/null || true
     PID=""
 }
-# True when every screen's state starts with $1.
+# True when every screen that has a wallpaper is in a state starting with $1.
 all_state() {
     W --json status | python3 -I -c '
 import json, sys
-s = json.load(sys.stdin)["data"]["screens"]
+s = [x for x in json.load(sys.stdin)["data"]["screens"] if x["state"] != "no wallpaper"]
 sys.exit(0 if s and all(x["state"].startswith(sys.argv[1]) for x in s) else 1)' "$1"
 }
 # Waits up to $2 seconds until every screen's state has started with $1

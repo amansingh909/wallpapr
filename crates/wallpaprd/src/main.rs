@@ -162,7 +162,28 @@ fn run() -> anyhow::Result<()> {
     result
 }
 
+const USAGE: &str = "Usage: wallpaprd [--version | --help]
+
+The Wallpapr background service: draws the wallpapers. Control it with the
+wallpapr command or the Wallpapr app.";
+
 fn main() -> ExitCode {
+    if let Some(arg) = std::env::args().nth(1) {
+        return match arg.as_str() {
+            "-V" | "--version" => {
+                println!("wallpaprd {}", env!("CARGO_PKG_VERSION"));
+                ExitCode::SUCCESS
+            }
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                ExitCode::SUCCESS
+            }
+            other => {
+                eprintln!("wallpaprd: unknown option {other}\n\n{USAGE}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

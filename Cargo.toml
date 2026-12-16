@@ -7,6 +7,9 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.88"
+authors = ["Aman Singh"]
+repository = "https://github.com/amansingh909/wallpapr"
+homepage = "https://github.com/amansingh909/wallpapr"
 
 [workspace.dependencies]
 glow = "0.18"

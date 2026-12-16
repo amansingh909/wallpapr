@@ -14,6 +14,13 @@ use gtk::prelude::*;
 pub const APP_ID: &str = "io.github.amansingh909.Wallpapr";
 
 fn main() -> gtk::glib::ExitCode {
+    if std::env::args()
+        .skip(1)
+        .any(|a| a == "--version" || a == "-V")
+    {
+        println!("wallpapr-app {}", env!("CARGO_PKG_VERSION"));
+        return gtk::glib::ExitCode::SUCCESS;
+    }
     let app = gtk::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|_| {
         scheme::follow();

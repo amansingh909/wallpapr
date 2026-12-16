@@ -3,4 +3,7 @@
 
 pub mod config;
 pub mod library;
+pub mod policy;
+pub mod power;
+pub mod schedule;
 pub mod state;

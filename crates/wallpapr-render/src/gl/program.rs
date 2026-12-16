@@ -9,6 +9,12 @@ use glow::HasContext;
 pub const ATTR_POSITION: u32 = 0;
 /// Attribute location every program gets for the texture coordinate.
 pub const ATTR_TEXCOORD: u32 = 1;
+/// Attribute location of `a_Color`.
+pub const ATTR_COLOR: u32 = 2;
+/// Attribute location of `a_TexCoordVec4C1`.
+pub const ATTR_TEXCOORD_C1: u32 = 3;
+/// Attribute location of `a_TexCoordC2`.
+pub const ATTR_TEXCOORD_C2: u32 = 4;
 
 pub struct Program {
     pub id: glow::Program,
@@ -56,6 +62,12 @@ impl Program {
             gl.attach_shader(program, fs);
             gl.bind_attrib_location(program, ATTR_POSITION, "a_Position");
             gl.bind_attrib_location(program, ATTR_TEXCOORD, "a_TexCoord");
+            // genericparticle's inputs; a shader uses a_TexCoord or
+            // a_TexCoordVec4, never both.
+            gl.bind_attrib_location(program, ATTR_TEXCOORD, "a_TexCoordVec4");
+            gl.bind_attrib_location(program, ATTR_COLOR, "a_Color");
+            gl.bind_attrib_location(program, ATTR_TEXCOORD_C1, "a_TexCoordVec4C1");
+            gl.bind_attrib_location(program, ATTR_TEXCOORD_C2, "a_TexCoordC2");
             gl.link_program(program);
             let linked = gl.get_program_link_status(program);
             let log = gl.get_program_info_log(program);

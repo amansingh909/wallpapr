@@ -190,6 +190,20 @@ impl CompiledPass {
         };
         let mut textures = Vec::new();
         for slot in &refl.textures {
+            // A sampler the compiled combos leave out needs no texture (for
+            // example genericparticle's light cookie without LIGHTING).
+            // SAFETY: the program is linked and the context is current.
+            let active = unsafe {
+                glow::HasContext::get_uniform_location(
+                    gl,
+                    program.id,
+                    &format!("g_Texture{}", slot.index),
+                )
+            }
+            .is_some();
+            if !active {
+                continue;
+            }
             let Some(tex_name) = slot_name(slot.index).or_else(|| slot.default.clone()) else {
                 continue;
             };
@@ -254,6 +268,7 @@ fn first_error(log: &str) -> String {
 }
 
 /// Per-draw values for the uniforms the engine provides.
+#[derive(Debug, Clone, Copy)]
 pub struct DrawUniforms {
     pub mvp: Mat4,
     pub model: Mat4,

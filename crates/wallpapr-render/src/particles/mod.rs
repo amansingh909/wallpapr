@@ -1,6 +1,7 @@
 //! Particle systems: anima's simulator driven from Wallpapr's scene objects.
 
 pub mod draw;
+pub mod draw2;
 pub mod json;
 pub mod noise;
 pub mod sim;

@@ -13,7 +13,6 @@
 .tile .thumb,
 .preview {
     border-radius: 10px;
-    overflow: hidden;
 }
 .unplayable {
     opacity: 0.45;
@@ -27,4 +26,11 @@
 }
 .warning {
     color: @warning_color;
+}
+.boxed-list {
+    border-radius: 10px;
+    border: 1px solid alpha(currentColor, 0.12);
+}
+.boxed-list > row:not(:last-child) {
+    border-bottom: 1px solid alpha(currentColor, 0.08);
 }

@@ -132,6 +132,7 @@ impl WallpapersPage {
             .width_request(288)
             .height_request(288)
             .css_classes(["preview"])
+            .overflow(gtk::Overflow::Hidden)
             .build();
         let title = label("", &["title-2"]);
         let kind = label("", &["dim-label"]);
@@ -376,6 +377,7 @@ fn tile(e: &LibraryEntry, thumb: Option<&gdk::Texture>) -> (gtk::Widget, gtk::Im
         .pixel_size(TILE)
         .icon_name("image-x-generic-symbolic")
         .css_classes(["thumb"])
+        .overflow(gtk::Overflow::Hidden)
         .build();
     if let Some(t) = thumb {
         picture.set_paintable(Some(t));

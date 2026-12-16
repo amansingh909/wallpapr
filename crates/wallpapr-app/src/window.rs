@@ -7,6 +7,7 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use crate::service;
+use crate::settings::SettingsPage;
 use crate::wallpapers::{Notify, WallpapersPage};
 
 /// Shows the window, or brings the open one forward.
@@ -56,6 +57,7 @@ pub fn present(app: &gtk::Application) {
         }
     ));
     let wallpapers = Rc::new(WallpapersPage::new(&search, notify.clone()));
+    let settings = Rc::new(SettingsPage::new(notify.clone()));
 
     let stack = gtk::Stack::builder()
         .transition_type(gtk::StackTransitionType::Crossfade)
@@ -63,11 +65,7 @@ pub fn present(app: &gtk::Application) {
         .vexpand(true)
         .build();
     stack.add_titled(&wallpapers.widget, Some("wallpapers"), "Wallpapers");
-    stack.add_titled(
-        &placeholder("Settings appear here."),
-        Some("settings"),
-        "Settings",
-    );
+    stack.add_titled(&settings.widget, Some("settings"), "Settings");
     stack.add_titled(&about_page(), Some("about"), "About");
     let sidebar = gtk::StackSidebar::builder()
         .stack(&stack)
@@ -82,6 +80,20 @@ pub fn present(app: &gtk::Application) {
     outer.append(&problem_bar);
     outer.append(&body);
     window.set_child(Some(&outer));
+    // The search box only searches wallpapers.
+    stack.connect_visible_child_name_notify(glib::clone!(
+        #[weak]
+        search,
+        #[strong]
+        settings,
+        move |stack| {
+            let on_wallpapers = stack.visible_child_name().as_deref() == Some("wallpapers");
+            search.set_sensitive(on_wallpapers);
+            if stack.visible_child_name().as_deref() == Some("settings") {
+                settings.refresh();
+            }
+        }
+    ));
 
     let about = gtk::gio::SimpleAction::new("about", None);
     about.connect_activate(glib::clone!(
@@ -94,7 +106,12 @@ pub fn present(app: &gtk::Application) {
     refresh.connect_activate(glib::clone!(
         #[strong]
         wallpapers,
-        move |_, _| wallpapers.refresh()
+        #[strong]
+        settings,
+        move |_, _| {
+            wallpapers.refresh();
+            settings.refresh();
+        }
     ));
     window.add_action(&refresh);
     app.set_accels_for_action("win.refresh", &["F5", "<Ctrl>r"]);
@@ -105,7 +122,10 @@ pub fn present(app: &gtk::Application) {
     glib::spawn_future_local(async move {
         let started = gtk::gio::spawn_blocking(service::ensure_running).await;
         match started {
-            Ok(Ok(())) => wallpapers.refresh(),
+            Ok(Ok(())) => {
+                wallpapers.refresh();
+                settings.refresh();
+            }
             Ok(Err(e)) => notify(Some(format!(
                 "Wallpapr's background service is not running: {e}"
             ))),
@@ -114,14 +134,6 @@ pub fn present(app: &gtk::Application) {
             )),
         }
     });
-}
-
-fn placeholder(text: &str) -> gtk::Widget {
-    gtk::Label::builder()
-        .label(text)
-        .css_classes(["dim-label"])
-        .build()
-        .upcast()
 }
 
 fn about_page() -> gtk::Widget {

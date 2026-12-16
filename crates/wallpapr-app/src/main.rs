@@ -3,6 +3,7 @@
 
 mod scheme;
 mod service;
+mod settings;
 mod thumbs;
 mod wallpapers;
 mod window;

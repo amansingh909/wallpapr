@@ -53,14 +53,20 @@ stop_wallpaprd() {
     wait "$PID" 2> /dev/null || true
     PID=""
 }
-# Waits up to $2 seconds until every screen's state starts with $1.
+# Waits up to $2 seconds until every screen's state has started with $1
+# for 5 seconds in a row. (Right after start, before the first cover
+# report arrives, every screen briefly says showing.)
 wait_state() {
+    local steady=0
     for _ in $(seq "$2"); do
         if W --json status | python3 -I -c '
 import json, sys
 s = json.load(sys.stdin)["data"]["screens"]
 sys.exit(0 if s and all(x["state"].startswith(sys.argv[1]) for x in s) else 1)' "$1"; then
-            return 0
+            steady=$((steady + 1))
+            [ "$steady" -ge 5 ] && return 0
+        else
+            steady=0
         fi
         sleep 1
     done

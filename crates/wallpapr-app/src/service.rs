@@ -1,0 +1,114 @@
+//! Talking to wallpaprd, and starting it when it is not running.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use wallpapr_ipc::{IpcError, Reply, Request, request, socket_path};
+
+/// Sends one request to wallpaprd. Blocks: call it off the GTK thread.
+pub fn call(req: Request) -> Result<Reply, IpcError> {
+    request(&socket_path()?, &req, Duration::from_secs(60))
+}
+
+/// How to start wallpaprd.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Start {
+    /// `systemctl --user start wallpaprd`: the login service exists.
+    Systemd,
+    /// Run this binary, detached.
+    Spawn(PathBuf),
+}
+
+/// `wallpaprd` in the same folder as the app.
+pub fn wallpaprd_beside(app: &Path) -> PathBuf {
+    app.with_file_name("wallpaprd")
+}
+
+/// Systemd when the login service file `unit` exists, else the
+/// `wallpaprd` beside the app.
+pub fn start_command(unit: &Path, app: &Path) -> Start {
+    if unit.is_file() {
+        Start::Systemd
+    } else {
+        Start::Spawn(wallpaprd_beside(app))
+    }
+}
+
+fn unit_path() -> PathBuf {
+    let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| home.join(".config"), PathBuf::from)
+        .join("systemd/user/wallpaprd.service")
+}
+
+/// Starts wallpaprd when it is not running and waits up to 5 s for it to
+/// answer. Blocks: call it off the GTK thread.
+pub fn ensure_running() -> Result<(), String> {
+    match call(Request::Status) {
+        Ok(_) => return Ok(()),
+        Err(IpcError::NotRunning) => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    let app = std::env::current_exe().map_err(|e| format!("finding the app: {e}"))?;
+    match start_command(&unit_path(), &app) {
+        Start::Systemd => {
+            let out = std::process::Command::new("systemctl")
+                .args(["--user", "start", "wallpaprd.service"])
+                .output()
+                .map_err(|e| format!("systemctl: {e}"))?;
+            if !out.status.success() {
+                return Err(format!(
+                    "systemctl --user start wallpaprd: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+        Start::Spawn(bin) => {
+            let mut child = std::process::Command::new(&bin)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("starting {}: {e}", bin.display()))?;
+            // Reaped when it ends; it keeps running after the app closes.
+            std::thread::spawn(move || child.wait());
+        }
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+        if call(Request::Status).is_ok() {
+            return Ok(());
+        }
+    }
+    Err("wallpaprd did not answer within 5 seconds".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn wallpaprd_beside_app() {
+        assert_eq!(
+            wallpaprd_beside(Path::new("/opt/wallpapr/bin/wallpapr-app")),
+            Path::new("/opt/wallpapr/bin/wallpaprd")
+        );
+    }
+
+    #[test]
+    fn start_service_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let unit = dir.path().join("systemd/user/wallpaprd.service");
+        let app = Path::new("/usr/local/bin/wallpapr-app");
+        assert_eq!(
+            start_command(&unit, app),
+            Start::Spawn(Path::new("/usr/local/bin/wallpaprd").to_path_buf())
+        );
+        std::fs::create_dir_all(unit.parent().unwrap()).unwrap();
+        std::fs::write(&unit, "[Unit]\n").unwrap();
+        assert_eq!(start_command(&unit, app), Start::Systemd);
+    }
+}

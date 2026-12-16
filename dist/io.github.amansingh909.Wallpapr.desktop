@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpapr
+Comment=Live wallpapers for COSMIC
+Exec=wallpapr-app
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=wallpaper;background;live;scene;
+StartupNotify=true

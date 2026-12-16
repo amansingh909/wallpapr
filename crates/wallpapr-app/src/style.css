@@ -1,0 +1,9 @@
+/* Wallpapr's few additions to the GTK theme. */
+.problem {
+    padding: 8px 14px;
+    background-color: alpha(@error_color, 0.15);
+}
+.title-1 {
+    font-size: 24pt;
+    font-weight: 800;
+}

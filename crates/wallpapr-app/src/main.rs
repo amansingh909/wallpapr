@@ -1,0 +1,26 @@
+//! `wallpapr-app`: the Wallpapr window. It only talks to wallpaprd, which
+//! draws the wallpapers and keeps running when the window closes.
+
+mod service;
+mod window;
+
+use gtk::prelude::*;
+
+pub const APP_ID: &str = "io.github.amansingh909.Wallpapr";
+
+fn main() -> gtk::glib::ExitCode {
+    let app = gtk::Application::builder().application_id(APP_ID).build();
+    app.connect_startup(|_| {
+        let css = gtk::CssProvider::new();
+        css.load_from_string(include_str!("style.css"));
+        if let Some(display) = gtk::gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &css,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+    });
+    app.connect_activate(window::present);
+    app.run()
+}

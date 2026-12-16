@@ -1,0 +1,20 @@
+[package]
+name = "wallpapr-app"
+description = "The Wallpapr window: wallpaper browser and settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "wallpapr-app"
+path = "src/main.rs"
+
+[dependencies]
+gtk = { version = "0.9", package = "gtk4", features = ["v4_14"] }
+wallpapr-ipc = { path = "../wallpapr-ipc" }
+serde_json.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

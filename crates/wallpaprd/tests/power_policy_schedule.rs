@@ -290,6 +290,9 @@ mod decide_rules {
         }
     }
 
+    /// A setting to change, the fact that triggers it, and its reason.
+    type Case = (fn(&mut Settings, Action), fn(&mut ScreenFacts), Reason);
+
     fn expect(action: Action, reason: Reason) -> Decision {
         match action {
             Action::Run => Decision::Run,
@@ -301,7 +304,7 @@ mod decide_rules {
     #[test]
     fn each_rule_each_action() {
         for action in [Action::Run, Action::Pause, Action::Stop] {
-            let cases: [(fn(&mut Settings, Action), fn(&mut ScreenFacts), Reason); 5] = [
+            let cases: [Case; 5] = [
                 (
                     |s, a| s.fullscreen = a,
                     |f| f.fullscreen = true,

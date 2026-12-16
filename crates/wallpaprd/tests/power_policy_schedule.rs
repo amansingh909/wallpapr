@@ -268,3 +268,199 @@ fn same_size_screens_share() {
     assert_eq!(g.len(), 1);
     assert_eq!(g[0].screens, vec!["DP-1".to_string(), "DP-2".to_string()]);
 }
+
+mod decide_rules {
+    use wallpapr_ipc::{Action, BatteryAction, Settings};
+    use wallpaprd::policy::{Decision, Reason, ScreenFacts, decide, profile};
+    use wallpaprd::power::PowerState;
+
+    const AC: PowerState = PowerState {
+        on_ac: true,
+        battery_percent: Some(90),
+    };
+
+    fn facts() -> ScreenFacts {
+        ScreenFacts {
+            coverage: 0.0,
+            fullscreen: false,
+            maximized: false,
+            focused_here: false,
+            focus_elsewhere: false,
+            window_info: true,
+        }
+    }
+
+    fn expect(action: Action, reason: Reason) -> Decision {
+        match action {
+            Action::Run => Decision::Run,
+            Action::Pause => Decision::Pause(reason),
+            Action::Stop => Decision::Stop(reason),
+        }
+    }
+
+    #[test]
+    fn each_rule_each_action() {
+        for action in [Action::Run, Action::Pause, Action::Stop] {
+            let cases: [(fn(&mut Settings, Action), fn(&mut ScreenFacts), Reason); 5] = [
+                (
+                    |s, a| s.fullscreen = a,
+                    |f| f.fullscreen = true,
+                    Reason::Fullscreen,
+                ),
+                (
+                    |s, a| s.maximized = a,
+                    |f| f.maximized = true,
+                    Reason::Maximized,
+                ),
+                (|s, a| s.covered = a, |f| f.coverage = 0.97, Reason::Covered),
+                (
+                    |s, a| s.focused = a,
+                    |f| f.focused_here = true,
+                    Reason::Focused,
+                ),
+                (
+                    |s, a| s.unused_screen = a,
+                    |f| f.focus_elsewhere = true,
+                    Reason::Unused,
+                ),
+            ];
+            for (set, apply, reason) in cases {
+                let mut s = Settings {
+                    fullscreen: Action::Run,
+                    maximized: Action::Run,
+                    covered: Action::Run,
+                    focused: Action::Run,
+                    unused_screen: Action::Run,
+                    ..Settings::default()
+                };
+                set(&mut s, action);
+                let mut f = facts();
+                apply(&mut f);
+                assert_eq!(
+                    decide(&f, &AC, false, &s),
+                    expect(action, reason),
+                    "{reason:?} {action:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn strongest_wins() {
+        let s = Settings {
+            fullscreen: Action::Pause,
+            maximized: Action::Stop,
+            ..Settings::default()
+        };
+        let f = ScreenFacts {
+            fullscreen: true,
+            maximized: true,
+            ..facts()
+        };
+        assert_eq!(
+            decide(&f, &AC, false, &s),
+            Decision::Stop(Reason::Maximized)
+        );
+        // The user's pause is a pause, but a stop rule still stops.
+        assert_eq!(decide(&f, &AC, true, &s), Decision::Stop(Reason::Maximized));
+        assert_eq!(
+            decide(&facts(), &AC, true, &s),
+            Decision::Pause(Reason::User)
+        );
+    }
+
+    #[test]
+    fn no_window_info_means_no_window_rules() {
+        let s = Settings {
+            fullscreen: Action::Stop,
+            focused: Action::Stop,
+            unused_screen: Action::Stop,
+            ..Settings::default()
+        };
+        let f = ScreenFacts {
+            fullscreen: true,
+            focused_here: true,
+            focus_elsewhere: true,
+            window_info: false,
+            ..facts()
+        };
+        assert_eq!(decide(&f, &AC, false, &s), Decision::Run);
+    }
+
+    #[test]
+    fn unused_screen_needs_focus_elsewhere() {
+        let s = Settings {
+            unused_screen: Action::Pause,
+            ..Settings::default()
+        };
+        assert_eq!(decide(&facts(), &AC, false, &s), Decision::Run);
+        let f = ScreenFacts {
+            focus_elsewhere: true,
+            ..facts()
+        };
+        assert_eq!(decide(&f, &AC, false, &s), Decision::Pause(Reason::Unused));
+    }
+
+    #[test]
+    fn battery_actions() {
+        let bat = PowerState {
+            on_ac: false,
+            battery_percent: Some(50),
+        };
+        let low = PowerState {
+            on_ac: false,
+            battery_percent: Some(10),
+        };
+        for (action, want) in [
+            (BatteryAction::Run, Decision::Run),
+            (BatteryAction::Saver, Decision::Run),
+            (BatteryAction::Pause, Decision::Pause(Reason::Battery)),
+            (BatteryAction::Stop, Decision::Stop(Reason::Battery)),
+        ] {
+            let s = Settings {
+                on_battery: action,
+                ..Settings::default()
+            };
+            assert_eq!(decide(&facts(), &bat, false, &s), want, "{action:?}");
+            assert_eq!(decide(&facts(), &AC, false, &s), Decision::Run);
+        }
+        let s = Settings::default();
+        assert_eq!(
+            decide(&facts(), &low, false, &s),
+            Decision::Pause(Reason::LowBattery(20))
+        );
+        let off = Settings {
+            battery_below: 0,
+            ..Settings::default()
+        };
+        assert_eq!(decide(&facts(), &low, false, &off), Decision::Run);
+        assert_eq!(Reason::Fullscreen.to_string(), "a window is fullscreen");
+        assert_eq!(Reason::LowBattery(20).to_string(), "battery below 20%");
+    }
+
+    #[test]
+    fn profile_cases() {
+        let off = Settings {
+            particles: false,
+            render_scale: 0.5,
+            ..Settings::default()
+        };
+        let p = profile(&off, &AC);
+        assert_eq!((p.fps, p.render_scale, p.max_particles), (30, 0.5, Some(0)));
+        let bat = PowerState {
+            on_ac: false,
+            battery_percent: Some(50),
+        };
+        let p = profile(&off, &bat);
+        assert_eq!(
+            p.max_particles,
+            Some(0),
+            "particles off stays off in saver mode"
+        );
+        let run = Settings {
+            on_battery: BatteryAction::Run,
+            ..Settings::default()
+        };
+        assert_eq!(profile(&run, &bat).fps, 30);
+    }
+}

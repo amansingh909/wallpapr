@@ -141,6 +141,25 @@ done
 put "$DIST/config.example.toml" "$PREFIX/share/doc/wallpapr/config.example.toml" 644
 
 # The scenes that come with Wallpapr, each file recorded like the rest.
+# Scenes an earlier install put there go first, so one no longer shipped
+# does not stay behind; the ones shipped now are put back below.
+SCENES_DIR="$PREFIX/share/wallpapr/scenes"
+if [ -f "$DESTDIR$MANIFEST" ]; then
+    : > "$TMP/kept"
+    : > "$TMP/old-dirs"
+    while IFS= read -r path; do
+        case "$path" in
+            */../*|*/..|"$SCENES_DIR"/) printf '%s\n' "$path" >> "$TMP/kept" ;;
+            "$SCENES_DIR"/*/) printf '%s\n' "${path%/}" >> "$TMP/old-dirs" ;;
+            "$SCENES_DIR"/*) rm -f "$DESTDIR$path" ;;
+            *) printf '%s\n' "$path" >> "$TMP/kept" ;;
+        esac
+    done < "$DESTDIR$MANIFEST"
+    sort -ru "$TMP/old-dirs" | while IFS= read -r dir; do
+        rmdir "$DESTDIR$dir" 2>/dev/null || true
+    done
+    cp "$TMP/kept" "$DESTDIR$MANIFEST"
+fi
 if [ -d "$DIST/scenes" ]; then
     find "$DIST/scenes" -type f | sort > "$TMP/scenes"
     while IFS= read -r f; do

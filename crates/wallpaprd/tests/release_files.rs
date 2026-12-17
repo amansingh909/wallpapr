@@ -123,6 +123,22 @@ fn install_then_uninstall_leaves_no_scenes() {
     };
     run("scripts/install.sh");
     let scenes = dest.path().join("opt/wallpapr-test/share/wallpapr/scenes");
+    // A scene an earlier install put there, no longer shipped: reinstalling
+    // takes it away.
+    let old = scenes.join("old-scene/project.json");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, "{}").unwrap();
+    let manifest = dest
+        .path()
+        .join("opt/wallpapr-test/share/wallpapr/install-manifest.txt");
+    let mut lines = std::fs::read_to_string(&manifest).unwrap();
+    lines.push_str("/opt/wallpapr-test/share/wallpapr/scenes/old-scene/\n/opt/wallpapr-test/share/wallpapr/scenes/old-scene/project.json\n");
+    std::fs::write(&manifest, lines).unwrap();
+    run("scripts/install.sh");
+    assert!(
+        !scenes.join("old-scene").exists(),
+        "a scene no longer shipped stays after reinstalling"
+    );
     for name in ["dusk-hills", "silk", "aurora"] {
         assert!(
             scenes.join(name).join("scene.json").is_file(),

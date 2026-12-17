@@ -2,5 +2,10 @@
  "title": "Sunset sail",
  "type": "scene",
  "file": "scene.json",
- "preview": "preview.jpg"
+ "preview": "preview.jpg",
+ "description": "A sailboat rocks on a violet sea as the sun sets, with light sparkling on the water. An original painting that comes with Wallpapr.",
+ "tags": [
+  "Landscape",
+  "Sunset"
+ ]
 }

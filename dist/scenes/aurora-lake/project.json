@@ -2,5 +2,10 @@
  "title": "Aurora lake",
  "type": "scene",
  "file": "scene.json",
- "preview": "preview.jpg"
+ "preview": "preview.jpg",
+ "description": "Northern lights shimmer over snowy peaks and a still lake while light snow falls. An original painting that comes with Wallpapr.",
+ "tags": [
+  "Landscape",
+  "Night"
+ ]
 }

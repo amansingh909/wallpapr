@@ -2,5 +2,10 @@
  "title": "Night road",
  "type": "scene",
  "file": "scene.json",
- "preview": "preview.jpg"
+ "preview": "preview.jpg",
+ "description": "A road winds into hills under a swirling, moonlit sky. Stars twinkle and a car's tail lights drive away. An original painting that comes with Wallpapr.",
+ "tags": [
+  "Landscape",
+  "Night"
+ ]
 }

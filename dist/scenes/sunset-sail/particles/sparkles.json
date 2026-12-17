@@ -1,0 +1,49 @@
+{
+ "material": "materials/sparkle.json",
+ "maxcount": 110,
+ "starttime": 3,
+ "emitter": [
+  {
+   "name": "boxrandom",
+   "origin": "0 0 0",
+   "distancemin": "0 0 0",
+   "distancemax": "110 230 0",
+   "directions": "1 1 0",
+   "rate": 85
+  }
+ ],
+ "initializer": [
+  {
+   "name": "lifetimerandom",
+   "min": 0.5,
+   "max": 1.4
+  },
+  {
+   "name": "sizerandom",
+   "min": 26,
+   "max": 56
+  },
+  {
+   "name": "alpharandom",
+   "min": 0.6,
+   "max": 1
+  },
+  {
+   "name": "colorrandom",
+   "min": "255 205 140",
+   "max": "255 240 200"
+  }
+ ],
+ "operator": [
+  {
+   "name": "alphafade",
+   "fadeintime": 0.3,
+   "fadeouttime": 0.5
+  }
+ ],
+ "renderer": [
+  {
+   "name": "sprite"
+  }
+ ]
+}

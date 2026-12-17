@@ -1,0 +1,14 @@
+{
+ "passes": [
+  {
+   "blending": "translucent",
+   "cullmode": "nocull",
+   "depthtest": "disabled",
+   "depthwrite": "disabled",
+   "shader": "wallpapr_rock",
+   "textures": [
+    "boat"
+   ]
+  }
+ ]
+}

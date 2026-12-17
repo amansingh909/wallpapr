@@ -1,0 +1,45 @@
+{
+ "camera": {
+  "center": "0 0 -1",
+  "eye": "0 0 0",
+  "up": "0 1 0"
+ },
+ "general": {
+  "orthogonalprojection": {
+   "width": 1920,
+   "height": 1080
+  },
+  "clearcolor": "0 0 0"
+ },
+ "objects": [
+  {
+   "id": 1,
+   "name": "Painting",
+   "image": "models/painting.json",
+   "origin": "960 540 0",
+   "size": "1920 1080",
+   "scale": "1 1 1",
+   "angles": "0 0 0",
+   "visible": true
+  },
+  {
+   "id": 2,
+   "name": "Stars",
+   "particle": "particles/stars.json",
+   "origin": "960 840 0",
+   "scale": "1 1 1",
+   "angles": "0 0 0",
+   "visible": true
+  },
+  {
+   "id": 3,
+   "name": "Tail lights",
+   "image": "models/taillights.json",
+   "origin": "960 540 0",
+   "size": "1920 1080",
+   "scale": "1 1 1",
+   "angles": "0 0 0",
+   "visible": true
+  }
+ ]
+}

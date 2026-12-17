@@ -54,3 +54,24 @@ fn every_setting_is_documented() {
         );
     }
 }
+
+#[test]
+fn bundled_scenes_stay_small() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/scenes");
+    for name in ["night-road", "sunset-sail", "aurora-lake"] {
+        assert!(root.join(name).join("project.json").is_file(), "{name} is missing");
+    }
+    fn size(p: &Path) -> u64 {
+        std::fs::read_dir(p)
+            .unwrap()
+            .flatten()
+            .map(|e| {
+                let p = e.path();
+                if p.is_dir() { size(&p) } else { e.metadata().unwrap().len() }
+            })
+            .sum()
+    }
+    let total = size(&root);
+    println!("bundled scenes: {total} bytes");
+    assert!(total <= 6 * 1024 * 1024, "{total} bytes is over 6 MiB");
+}

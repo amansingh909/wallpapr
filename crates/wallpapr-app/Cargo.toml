@@ -60,6 +60,7 @@ assets = [
     ["../../dist/deb/wallpaprd.service", "usr/lib/systemd/user/", "644"],
     ["../../target/man/wallpapr.1.gz", "usr/share/man/man1/", "644"],
     ["../../target/man/wallpaprd.1.gz", "usr/share/man/man1/", "644"],
+    ["../../dist/scenes/**/*", "usr/share/wallpapr/scenes/", "644"],
     ["../../target/man/wallpapr-app.1.gz", "usr/share/man/man1/", "644"],
     ["../../README.md", "usr/share/doc/wallpapr/", "644"],
     ["../../THIRD_PARTY_NOTICES.md", "usr/share/doc/wallpapr/", "644"],

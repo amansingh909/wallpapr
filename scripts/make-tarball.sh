@@ -11,7 +11,7 @@ mkdir -p "$OUT/$NAME/bin" "$OUT/$NAME/dist"
 for b in wallpaprd wallpapr wallpapr-app; do
     cp "target/release/$b" "$OUT/$NAME/bin/"
 done
-cp -r dist/icons dist/man "$OUT/$NAME/dist/"
+cp -r dist/icons dist/man dist/scenes "$OUT/$NAME/dist/"
 cp dist/io.github.amansingh909.Wallpapr.desktop dist/io.github.amansingh909.Wallpapr.metainfo.xml \
     dist/wallpaprd.service.in dist/config.example.toml "$OUT/$NAME/dist/"
 cp scripts/install.sh scripts/uninstall.sh README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md "$OUT/$NAME/"

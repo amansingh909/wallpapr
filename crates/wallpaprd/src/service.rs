@@ -33,7 +33,29 @@ pub struct Paths {
     pub config: PathBuf,
     pub state: PathBuf,
     pub data_home: PathBuf,
+    /// `XDG_DATA_DIRS`: where software installed for everyone keeps its
+    /// files (the bundled scenes from the package).
+    pub data_dirs: Vec<PathBuf>,
     pub power: PathBuf,
+}
+
+/// The folders in `XDG_DATA_DIRS` (absolute ones only), or the usual
+/// `/usr/local/share` and `/usr/share` when it is unset or empty.
+pub fn data_dirs(var: Option<&str>) -> Vec<PathBuf> {
+    let dirs: Vec<PathBuf> = var
+        .unwrap_or("")
+        .split(':')
+        .filter(|d| d.starts_with('/'))
+        .map(PathBuf::from)
+        .collect();
+    if dirs.is_empty() {
+        vec![
+            PathBuf::from("/usr/local/share"),
+            PathBuf::from("/usr/share"),
+        ]
+    } else {
+        dirs
+    }
 }
 
 impl Paths {
@@ -51,6 +73,7 @@ impl Paths {
             config_home,
             state: xdg("XDG_STATE_HOME", ".local/state").join("wallpapr/state.json"),
             data_home: xdg("XDG_DATA_HOME", ".local/share"),
+            data_dirs: data_dirs(std::env::var("XDG_DATA_DIRS").ok().as_deref()),
             power: PathBuf::from("/sys/class/power_supply"),
             home,
         }
@@ -158,7 +181,12 @@ impl Service {
     /// Workshop and sample folders when they exist.
     fn library_folders(&self) -> Vec<PathBuf> {
         let found = steam_folders(&self.paths.home, self.assets().as_deref());
-        library_folders(&self.config.library, &self.paths.data_home, &found)
+        library_folders(
+            &self.config.library,
+            &self.paths.data_home,
+            &self.paths.data_dirs,
+            &found,
+        )
     }
 
     fn facts(&self, screen: &str) -> ScreenFacts {

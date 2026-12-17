@@ -390,9 +390,37 @@ fn found_folders_join_the_library_once() {
         wallpaprd::library::library_folders(
             std::slice::from_ref(&a),
             data,
+            &[],
             &[a.clone(), b.clone()]
         ),
-        vec![a, data.join("wallpapr/library"), b]
+        vec![
+            a,
+            data.join("wallpapr/library"),
+            data.join("wallpapr/scenes"),
+            b
+        ]
+    );
+}
+
+#[test]
+fn data_dir_scenes_come_after_the_users_own() {
+    let data = Path::new("/home/me/.local/share");
+    let dirs = [
+        PathBuf::from("/usr/local/share"),
+        PathBuf::from("/usr/share"),
+        data.to_path_buf(),
+    ];
+    let mine = PathBuf::from("/pics");
+    assert_eq!(
+        wallpaprd::library::library_folders(std::slice::from_ref(&mine), data, &dirs, &[]),
+        vec![
+            mine,
+            data.join("wallpapr/library"),
+            data.join("wallpapr/scenes"),
+            PathBuf::from("/usr/local/share/wallpapr/scenes"),
+            PathBuf::from("/usr/share/wallpapr/scenes"),
+        ],
+        "the data home appears once, first"
     );
 }
 
@@ -449,7 +477,15 @@ fn a_folder_added_through_a_link_is_not_listed_twice() {
     let folders = wallpaprd::library::library_folders(
         std::slice::from_ref(&configured),
         &data,
+        &[],
         &[real.canonicalize().unwrap()],
     );
-    assert_eq!(folders, vec![configured, data.join("wallpapr/library")]);
+    assert_eq!(
+        folders,
+        vec![
+            configured,
+            data.join("wallpapr/library"),
+            data.join("wallpapr/scenes")
+        ]
+    );
 }

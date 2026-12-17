@@ -220,6 +220,7 @@ fn entry(dir: &Path, details: bool) -> LibraryEntry {
 pub fn library_folders(
     configured: &[PathBuf],
     data_home: &Path,
+    data_dirs: &[PathBuf],
     found: &[PathBuf],
 ) -> Vec<PathBuf> {
     // Compared by where they really are, so a folder reached through a
@@ -227,8 +228,17 @@ pub fn library_folders(
     let real = |p: &PathBuf| p.canonicalize().unwrap_or_else(|_| p.clone());
     let mut out = configured.to_vec();
     let mut seen: Vec<PathBuf> = out.iter().map(real).collect();
-    let own = data_home.join("wallpapr/library");
-    for f in std::iter::once(&own).chain(found) {
+    // Then the person's own library and the scenes that come with Wallpapr:
+    // installed for this person first, then for everyone.
+    let own: Vec<PathBuf> = [data_home.join("wallpapr/library")]
+        .into_iter()
+        .chain(
+            std::iter::once(data_home)
+                .chain(data_dirs.iter().map(PathBuf::as_path))
+                .map(|d| d.join("wallpapr/scenes")),
+        )
+        .collect();
+    for f in own.iter().chain(found) {
         let r = real(f);
         if !seen.contains(&r) {
             seen.push(r);

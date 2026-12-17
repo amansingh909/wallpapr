@@ -140,6 +140,14 @@ for doc in LICENSE THIRD_PARTY_NOTICES.md dependency-licenses.txt README.md; do
 done
 put "$DIST/config.example.toml" "$PREFIX/share/doc/wallpapr/config.example.toml" 644
 
+# The scenes that come with Wallpapr, each file recorded like the rest.
+if [ -d "$DIST/scenes" ]; then
+    find "$DIST/scenes" -type f | sort > "$TMP/scenes"
+    while IFS= read -r f; do
+        put "$f" "$PREFIX/share/wallpapr/scenes/${f#"$DIST"/scenes/}" 644
+    done < "$TMP/scenes"
+fi
+
 sort -u "$DESTDIR$MANIFEST" > "$TMP/manifest"
 cp "$TMP/manifest" "$DESTDIR$MANIFEST"
 

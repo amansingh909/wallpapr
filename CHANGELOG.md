@@ -19,7 +19,7 @@ The first release.
 - An icon in the top panel to pause or resume, see what each screen plays, open the app or stop Wallpapr.
 - The `wallpapr` command: status, set, clear, pause, resume, list, reload, snapshot and quit.
 - Finds Steam Workshop wallpapers and Wallpaper Engine's sample scenes by itself.
-- Three original painted scenes that come with Wallpapr and play without Wallpaper Engine: Night road, Sunset sail and Aurora lake, each with gentle motion.
+- Three original scenes that come with Wallpapr and play without Wallpaper Engine, drawn live at the screen's own size: Dusk hills, Silk and Aurora.
 - A `.deb` package, a download for other distributions with an install script, and manual pages.
 
 [Unreleased]: https://github.com/amansingh909/wallpapr/compare/v0.1.0...HEAD

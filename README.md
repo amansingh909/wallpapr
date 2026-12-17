@@ -55,7 +55,7 @@ Each release is checked against 19 scenes: Wallpaper Engine's 16 samples and thr
 
 - **The COSMIC desktop**, for example Pop!_OS 24.04. Wallpapr is built and tested there. Other Wayland desktops with the layer-shell protocol may work, without the pause rules that rely on COSMIC.
 - **Graphics with OpenGL ES 3** through Mesa: any recent Intel or AMD graphics. Tested on Intel.
-- **Nothing else for the scenes that come with Wallpapr.** Three original painted scenes are installed with it: *Night road*, *Sunset sail* and *Aurora lake*, each with gentle motion (twinkling stars and a car's tail lights, a rocking boat and sparkling water, a shimmering aurora and falling snow).
+- **Nothing else for the scenes that come with Wallpapr.** Three original scenes are installed with it and drawn live at your screen's own size, so they stay sharp on any screen: *Dusk hills* (mist drifting between hills at sunset), *Silk* (glowing ribbons rippling on deep purple) and *Aurora* (northern lights swaying over mountains and a lake).
 - **Wallpaper Engine's files, for Wallpaper Engine wallpapers.** Wallpapr does not include any Wallpaper Engine files. To play Workshop wallpapers it needs the `assets` folder from your own copy, and it plays the Workshop wallpapers Steam downloads for you. See [First run](#first-run).
 
 ## Install
@@ -101,7 +101,7 @@ Turn off **Start Wallpapr when you log in** in Settings first. Then remove the p
 
 ## First run
 
-Night road, Sunset sail and Aurora lake are ready to play right after installing; open Wallpapr, pick one and press **Apply**. For Wallpaper Engine wallpapers:
+Dusk hills, Silk and Aurora are ready to play right after installing; open Wallpapr, pick one and press **Apply**. For Wallpaper Engine wallpapers:
 
 1. **Get Wallpaper Engine's files.** Wallpaper Engine is a Windows app sold on Steam. To get its files on Linux, open its page in your Steam library, turn on Steam Play for it (Properties, Compatibility) and install it. You do not need to run it. Wallpapr finds the `assets` folder in Steam's usual places; if yours is elsewhere, choose it in Settings.
 2. **Get some wallpapers.** Subscribe to scene wallpapers on the [Steam Workshop](https://steamcommunity.com/app/431960/workshop/). Steam downloads them, and Wallpapr lists them on its own. Wallpaper Engine's sample scenes are listed too. You can add other folders in Settings.
@@ -197,7 +197,7 @@ Starring the repository and reporting wallpapers that play wrong help too.
 
 Wallpapr builds on the work of others. Parts of its scene readers, particle simulator, shader translation and COSMIC support come from [kabe](https://github.com/KawaseDev/kabe), [anima](https://github.com/AkerimC/anima) and [wallpaper-hub](https://github.com/Sunrise-Valley/wallpaper-hub), all MIT licensed, and years of public work in [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) showed how scenes behave. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the details and licenses.
 
-The icon is an original painting, and so are the three scenes that come with Wallpapr (Night road, Sunset sail and Aurora lake, also in the screenshot), made for Wallpapr. The car scene in the screenshot and the clip is [Nissan GTR35](https://steamcommunity.com/sharedfiles/filedetails/?id=2055397595) by porok, from the Steam Workshop.
+The icon is an original painting, and so are the night road, aurora and sunset wallpapers in the screenshot. The three scenes that come with Wallpapr (Dusk hills, Silk and Aurora) are original too, drawn by Wallpapr's own shaders. The car scene in the screenshot and the clip is [Nissan GTR35](https://steamcommunity.com/sharedfiles/filedetails/?id=2055397595) by porok, from the Steam Workshop.
 
 ## License
 

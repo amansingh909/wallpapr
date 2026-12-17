@@ -58,7 +58,7 @@ fn every_setting_is_documented() {
 #[test]
 fn bundled_scenes_stay_small() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/scenes");
-    for name in ["night-road", "sunset-sail", "aurora-lake"] {
+    for name in ["dusk-hills", "silk", "aurora"] {
         assert!(
             root.join(name).join("project.json").is_file(),
             "{name} is missing"
@@ -123,18 +123,15 @@ fn install_then_uninstall_leaves_no_scenes() {
     };
     run("scripts/install.sh");
     let scenes = dest.path().join("opt/wallpapr-test/share/wallpapr/scenes");
-    for name in ["night-road", "sunset-sail", "aurora-lake"] {
+    for name in ["dusk-hills", "silk", "aurora"] {
         assert!(
             scenes.join(name).join("scene.json").is_file(),
             "{name} installed"
         );
-        assert!(
-            scenes
-                .join(name)
-                .join("shaders/wallpapr_image.frag")
-                .is_file(),
-            "{name} shaders installed"
-        );
+        let shaders = std::fs::read_dir(scenes.join(name).join("shaders"))
+            .map(|d| d.count())
+            .unwrap_or(0);
+        assert!(shaders >= 2, "{name} shaders installed");
     }
     run("scripts/uninstall.sh");
     assert!(!scenes.exists(), "scenes left behind after uninstall");

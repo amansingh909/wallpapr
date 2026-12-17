@@ -9,11 +9,7 @@ use wallpapr_render::gl::Canvas;
 use wallpapr_render::{Frame, LoadOptions, SceneRenderer};
 use wallpapr_testdata::require;
 
-const SCENES: [(&str, &str); 3] = [
-    ("night-road", "Stars"),
-    ("sunset-sail", "Sparkles"),
-    ("aurora-lake", "Snow"),
-];
+const SCENES: [&str; 3] = ["dusk-hills", "silk", "aurora"];
 
 fn scenes() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/scenes")
@@ -92,12 +88,12 @@ fn lit(img: &image::RgbaImage, pixels: impl Iterator<Item = (u32, u32)>) -> f64 
 #[test]
 fn bundled_scenes_play_without_wallpaper_engine() {
     let gl = require!(context());
-    for (name, effect) in SCENES {
+    for name in SCENES {
         let dir = scenes().join(name);
         let project = Project::load(&dir).unwrap();
-        assert_eq!(
-            wallpaper_reads(&project).unwrap().effects,
-            [effect],
+        // Drawn by their shaders: no particle effects to size.
+        assert!(
+            wallpaper_reads(&project).unwrap().effects.is_empty(),
             "{name}"
         );
         let (start, skipped) = render_at(&gl, &dir, 960, 540, 0.0);
@@ -129,7 +125,7 @@ fn bundled_scenes_play_without_wallpaper_engine() {
 #[test]
 fn shared_shaders_are_identical() {
     let mut seen: std::collections::HashMap<String, (String, Vec<u8>)> = Default::default();
-    for (name, _) in SCENES {
+    for name in SCENES {
         let dir = scenes().join(name).join("shaders");
         for e in std::fs::read_dir(&dir).unwrap().flatten() {
             let file = e.file_name().to_string_lossy().into_owned();
@@ -144,9 +140,7 @@ fn shared_shaders_are_identical() {
             }
         }
     }
-    assert!(
-        seen.contains_key("wallpapr_image.frag") && seen.contains_key("wallpapr_particle.vert")
-    );
+    assert!(seen.contains_key("wallpapr_dusk.vert") || seen.contains_key("wallpapr_image.vert"));
 }
 
 /// One freshly loaded frame at `time`.
@@ -175,7 +169,7 @@ fn scenes_loop_across_the_hourly_restart() {
     // Wallpapr restarts animation time every hour; the step from the last
     // frame of the hour to time 0 must look like any other frame step.
     let gl = require!(context());
-    for (name, _) in SCENES {
+    for name in SCENES {
         let dir = scenes().join(name);
         let step = changed_pixels(
             &one_frame(&gl, &dir, 0.0),
@@ -194,7 +188,7 @@ fn scenes_loop_across_the_hourly_restart() {
 
 #[test]
 fn bundled_textures_clamp_at_their_edges() {
-    for (name, _) in SCENES {
+    for name in SCENES {
         let dir = scenes().join(name).join("materials");
         for e in std::fs::read_dir(&dir).unwrap().flatten() {
             if e.path().extension().is_some_and(|x| x == "tex") {
@@ -212,7 +206,7 @@ fn bundled_textures_clamp_at_their_edges() {
 
 #[test]
 fn shaders_hold_no_painting_internals() {
-    for (name, _) in SCENES {
+    for name in SCENES {
         for e in std::fs::read_dir(scenes().join(name).join("shaders"))
             .unwrap()
             .flatten()

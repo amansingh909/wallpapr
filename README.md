@@ -149,7 +149,22 @@ Measured on a laptop with Intel UHD Graphics 630, playing the rainy night scene 
 | Playing | 2.5% of one core | about 110 MB (62 MB not counting shared system libraries) | 16% busy |
 | Paused, stopped or covered | 0% | the same, or freed when stopped | 0% |
 
-Heavier scenes cost more GPU time, and a second screen adds its own share. Lowering the frame rate or the render resolution in Settings brings GPU use down.
+Heavier scenes cost more GPU time. A second screen adds its own share, except when it has the same shape and the scene is drawn from photos (like this one): then both screens share one render. Lowering the frame rate or the render resolution in Settings brings GPU use down.
+
+### Next to other players
+
+The same laptop, playing the same scene on two screens at once (1920x1080 and 2560x1440) at 30 frames per second. Each player ran alone, with nothing covering either screen, for one 60-second measurement after a 20-second warm-up:
+
+| Player | GPU | CPU | Memory |
+|---|---|---|---|
+| Wallpapr | 26% busy | 2.3% of one core | 104 MB |
+| [wallpaper-hub](https://github.com/Sunrise-Valley/wallpaper-hub) | 12% busy | 2.5% of one core | 142 MB |
+| [kabe](https://github.com/KawaseDev/kabe) | 31% busy | 2.2% of one core | 148 MB |
+| [anima](https://github.com/AkerimC/anima) | 64% busy | 3.3% of one core | 163 MB |
+
+Wallpapr used the least memory. wallpaper-hub used the least GPU. The players don't draw this scene exactly alike (wallpaper-hub's rain and glow looked visibly different), so each GPU number is the cost of that player's own picture. Results move by a few points from run to run.
+
+Measured on 2026-12-17 with Wallpapr 0.1.0, kabe at `d78c5a2`, anima at `6162cad` and wallpaper-hub's renderer at `f463727`, built from source. CPU and memory come from `/proc`, and GPU time from the graphics driver's per-process counters.
 
 ## Questions
 

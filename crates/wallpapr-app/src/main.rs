@@ -5,6 +5,7 @@ mod about;
 mod condition;
 mod draft;
 mod options;
+mod presets;
 mod scheme;
 mod service;
 mod settings;

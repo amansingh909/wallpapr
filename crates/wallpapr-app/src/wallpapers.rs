@@ -11,6 +11,7 @@ use wallpapr_ipc::{LibraryEntry, Request, Settings, Status, WallpaperValues};
 
 use crate::draft::Draft;
 use crate::options::OptionsBox;
+use crate::presets::{Actions, Pick, PresetRow, ask_name, confirm, matching, next_name};
 use crate::service::ask;
 use crate::thumbs;
 
@@ -30,6 +31,7 @@ struct Inner {
     /// The selected wallpaper's own values: saved, and as edited.
     draft: RefCell<Draft<WallpaperValues>>,
     options: OptionsBox,
+    presets: PresetRow,
     notify: Notify,
     grid: gtk::FlowBox,
     search: gtk::SearchEntry,
@@ -194,13 +196,22 @@ impl WallpapersPage {
         page.append(&side_column);
 
         let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {
-            let weak = weak.clone();
+            let w = weak.clone();
             let options = OptionsBox::new(Rc::new(move || {
-                if let Some(inner) = weak.upgrade() {
+                if let Some(inner) = w.upgrade() {
                     let values = inner.options.values();
                     inner.draft.borrow_mut().edit(|v| *v = values);
+                    show_pick(&inner);
                 }
             }));
+            let (w1, w2, w3, w4) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
+            let presets = PresetRow::new(Actions {
+                pick: Box::new(move |p| preset_picked(&w1, p)),
+                save: Box::new(move || save_clicked(w2.clone())),
+                rename: Box::new(move || rename_clicked(w3.clone())),
+                delete: Box::new(move || delete_clicked(w4.clone())),
+            });
+            details.append(&presets.widget);
             details.append(&options.widget);
             Inner {
                 entries: RefCell::new(Vec::new()),
@@ -210,6 +221,7 @@ impl WallpapersPage {
                 selected: RefCell::new(None),
                 draft: RefCell::new(Draft::new(WallpaperValues::default())),
                 options,
+                presets,
                 notify,
                 grid,
                 search: search.clone(),
@@ -429,7 +441,176 @@ fn selected_entry(inner: &Inner) -> Option<LibraryEntry> {
         .cloned()
 }
 
+/// What a refresh does to the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefreshAction {
+    /// Show the wallpaper's saved values.
+    Replace,
+    /// Keep the edits not applied yet; update only the rest.
+    KeepEdits,
+}
+
+/// A refresh that lands on the wallpaper being edited keeps the edits.
+pub fn on_refresh(dirty: bool, same_wallpaper: bool) -> RefreshAction {
+    if dirty && same_wallpaper {
+        RefreshAction::KeepEdits
+    } else {
+        RefreshAction::Replace
+    }
+}
+
+/// Shows which preset the panel's values are.
+fn show_pick(inner: &Inner) {
+    let presets = selected_entry(inner).map(|e| e.presets).unwrap_or_default();
+    let pick = matching(&presets, inner.draft.borrow().current());
+    inner.presets.set(&presets, pick);
+}
+
+fn preset_picked(weak: &Weak<Inner>, pick: Pick) {
+    let Some(inner) = weak.upgrade() else {
+        return;
+    };
+    let Some(e) = selected_entry(&inner) else {
+        return;
+    };
+    let values = match pick {
+        Pick::Default => WallpaperValues::default(),
+        Pick::Preset(i) => match e.presets.get(i) {
+            Some(p) => p.values.clone(),
+            None => return,
+        },
+        Pick::Custom => return,
+    };
+    inner.options.show(&e, &values, inner.defaults.get());
+    let values = inner.options.values();
+    inner.draft.borrow_mut().edit(|v| *v = values);
+    show_pick(&inner);
+}
+
+fn window_of(inner: &Inner) -> Option<gtk::Window> {
+    inner.details.root().and_downcast::<gtk::Window>()
+}
+
+/// Sends a preset request; refreshes on success (keeping the panel's edits)
+/// and shows the problem otherwise.
+fn send_preset(weak: Weak<Inner>, req: Request, what: &'static str) {
+    glib::spawn_future_local(async move {
+        let result = ask(req).await;
+        let Some(inner) = weak.upgrade() else {
+            return;
+        };
+        match result {
+            Ok(_) => refresh(weak.clone()),
+            Err(e) => (inner.notify)(Some(format!("Could not {what}: {e}"))),
+        }
+    });
+}
+
+fn save_clicked(weak: Weak<Inner>) {
+    let Some(inner) = weak.upgrade() else {
+        return;
+    };
+    let Some(e) = selected_entry(&inner) else {
+        return;
+    };
+    let initial = inner
+        .presets
+        .selected_name()
+        .unwrap_or_else(|| next_name(&e.presets));
+    let parent = window_of(&inner);
+    let parent2 = parent.clone();
+    ask_name(
+        parent.as_ref(),
+        "Save preset",
+        &initial,
+        "Save",
+        move |name| {
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            let preset = wallpapr_ipc::Preset {
+                name: name.clone(),
+                values: inner.draft.borrow().current().clone(),
+            };
+            let req = Request::SavePreset {
+                wallpaper: e.path.clone(),
+                preset,
+            };
+            let taken = e
+                .presets
+                .iter()
+                .any(|p| p.name.to_lowercase() == name.to_lowercase());
+            let w = weak.clone();
+            if taken {
+                confirm(
+                    parent2.as_ref(),
+                    &format!("Replace the preset {name}?"),
+                    "Replace",
+                    move || send_preset(w, req, "save the preset"),
+                );
+            } else {
+                send_preset(w, req, "save the preset");
+            }
+        },
+    );
+}
+
+fn rename_clicked(weak: Weak<Inner>) {
+    let Some(inner) = weak.upgrade() else {
+        return;
+    };
+    let (Some(e), Some(from)) = (selected_entry(&inner), inner.presets.selected_name()) else {
+        return;
+    };
+    let parent = window_of(&inner);
+    let initial = from.clone();
+    ask_name(
+        parent.as_ref(),
+        "Rename preset",
+        &initial,
+        "Rename",
+        move |to| {
+            send_preset(
+                weak.clone(),
+                Request::RenamePreset {
+                    wallpaper: e.path.clone(),
+                    from: from.clone(),
+                    to,
+                },
+                "rename the preset",
+            );
+        },
+    );
+}
+
+fn delete_clicked(weak: Weak<Inner>) {
+    let Some(inner) = weak.upgrade() else {
+        return;
+    };
+    let (Some(e), Some(name)) = (selected_entry(&inner), inner.presets.selected_name()) else {
+        return;
+    };
+    let parent = window_of(&inner);
+    confirm(
+        parent.as_ref(),
+        &format!("Delete the preset {name}?"),
+        "Delete",
+        move || {
+            send_preset(
+                weak,
+                Request::DeletePreset {
+                    wallpaper: e.path.clone(),
+                    name,
+                },
+                "delete the preset",
+            )
+        },
+    );
+}
+
 fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
+    let same = inner.selected.borrow().as_deref() == Some(e.path.as_path());
+    let action = on_refresh(inner.draft.borrow().is_dirty(), same);
     *inner.selected.borrow_mut() = Some(e.path.clone());
     inner.nothing.set_visible(false);
     inner.details.set_visible(true);
@@ -450,6 +631,12 @@ fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
     if let Some(p) = e.preview.clone() {
         load_preview(Rc::downgrade(inner), e.path.clone(), p);
     }
+    inner.options.widget.set_visible(e.playable);
+    inner.presets.widget.set_visible(e.playable);
+    if action == RefreshAction::KeepEdits {
+        show_pick(inner);
+        return;
+    }
     while let Some(c) = inner.targets.first_child() {
         inner.targets.remove(&c);
     }
@@ -461,9 +648,9 @@ fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
         b.set_group(Some(&all));
         inner.targets.append(&b);
     }
-    inner.options.widget.set_visible(e.playable);
     inner.options.show(e, &e.own, inner.defaults.get());
     *inner.draft.borrow_mut() = Draft::new(e.own.clone());
+    show_pick(inner);
 }
 
 fn load_preview(weak: Weak<Inner>, wallpaper: PathBuf, preview: PathBuf) {
@@ -556,6 +743,14 @@ pub fn matches(entry: &LibraryEntry, query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_keeps_edits_on_the_same_wallpaper() {
+        assert_eq!(on_refresh(true, true), RefreshAction::KeepEdits);
+        assert_eq!(on_refresh(false, true), RefreshAction::Replace);
+        assert_eq!(on_refresh(true, false), RefreshAction::Replace);
+        assert_eq!(on_refresh(false, false), RefreshAction::Replace);
+    }
     use std::path::PathBuf;
 
     fn entry(name: &str, title: &str) -> LibraryEntry {

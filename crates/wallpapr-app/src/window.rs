@@ -159,6 +159,16 @@ pub fn present(app: &gtk::Application) {
                 });
                 return glib::Propagation::Stop;
             }
+            if wallpapers.applying() {
+                // Same for the wallpaper panel's apply on its way.
+                let weak = w.downgrade();
+                wallpapers.when_applied(move |outcome| {
+                    if let (true, Some(w)) = (outcome.lets_window_close(), weak.upgrade()) {
+                        w.close();
+                    }
+                });
+                return glib::Propagation::Stop;
+            }
             let Some(which) = first_unapplied(settings.has_changes(), wallpapers.has_changes())
             else {
                 return glib::Propagation::Proceed;

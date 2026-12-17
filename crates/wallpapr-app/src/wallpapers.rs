@@ -32,6 +32,10 @@ struct Inner {
     draft: RefCell<Draft<WallpaperValues>>,
     /// Set while the code puts the grid's selection back.
     reverting: Cell<bool>,
+    /// The wallpaper an apply is on its way for.
+    applying: RefCell<Option<PathBuf>>,
+    /// What waits for that apply to end.
+    after_apply: RefCell<Vec<AfterApply>>,
     options: OptionsBox,
     presets: PresetRow,
     notify: Notify,
@@ -223,6 +227,8 @@ impl WallpapersPage {
                 selected: RefCell::new(None),
                 draft: RefCell::new(Draft::new(WallpaperValues::default())),
                 reverting: Cell::new(false),
+                applying: RefCell::new(None),
+                after_apply: RefCell::new(Vec::new()),
                 options,
                 presets,
                 notify,
@@ -283,7 +289,13 @@ impl WallpapersPage {
                 };
                 let editing = inner.selected.borrow().clone();
                 match editing {
-                    Some(cur) if cur != e.path && inner.draft.borrow().is_dirty() => {
+                    Some(cur)
+                        if cur != e.path
+                            && asks_before_switch(
+                                inner.draft.borrow().is_dirty(),
+                                inner.applying.borrow().as_ref() == Some(&cur),
+                            ) =>
+                    {
                         // Back to the wallpaper being edited, then ask.
                         select_path(&inner, &cur);
                         ask_before_switch(&inner, e.path.clone());
@@ -311,7 +323,7 @@ impl WallpapersPage {
         inner.apply.connect_clicked(glib::clone!(
             #[strong]
             weak,
-            move |_| apply_now(weak.clone(), None)
+            move |_| apply_now(weak.clone(), None, true)
         ));
         WallpapersPage {
             widget: page.upcast(),
@@ -339,9 +351,24 @@ impl WallpapersPage {
         discard_edits(&self.inner);
     }
 
-    /// Applies the panel's edits; `done` hears how it ended.
+    /// Saves the panel's edits (without playing the wallpaper anywhere new);
+    /// `done` hears how it ended.
     pub fn apply(&self, done: impl FnOnce(&Outcome) + 'static) {
-        apply_now(Rc::downgrade(&self.inner), Some(Box::new(done)));
+        apply_now(Rc::downgrade(&self.inner), Some(Box::new(done)), false);
+    }
+
+    /// Whether an apply is on its way.
+    pub fn applying(&self) -> bool {
+        self.inner.applying.borrow().is_some()
+    }
+
+    /// Runs `done` when the apply on its way ends (at once when none is).
+    pub fn when_applied(&self, done: impl FnOnce(&Outcome) + 'static) {
+        if self.applying() {
+            self.inner.after_apply.borrow_mut().push(Box::new(done));
+        } else {
+            done(&Outcome::Saved);
+        }
     }
 }
 
@@ -409,6 +436,7 @@ fn ask_before_switch(inner: &Rc<Inner>, to: PathBuf) {
                             go(&w, &to);
                         }
                     })),
+                    false,
                 );
             }
             _ => {}
@@ -435,10 +463,7 @@ fn refresh(weak: Weak<Inner>) {
         if let Ok(r) = status
             && let Ok(s) = serde_json::from_value::<Status>(r.data)
         {
-            problem = s
-                .config_error
-                .as_deref()
-                .map(crate::service::config_problem);
+            problem = problem_text(s.config_error.as_deref(), s.presets_error.as_deref());
             *inner.screens.borrow_mut() = s.screens.into_iter().map(|s| s.name).collect();
         }
         if let Ok(r) = settings
@@ -555,15 +580,60 @@ pub enum RefreshAction {
     Replace,
     /// Keep the edits not applied yet; update only the rest.
     KeepEdits,
+    /// Show the saved values again but keep the chosen screens.
+    KeepTarget,
 }
 
 /// A refresh that lands on the wallpaper being edited keeps the edits.
 pub fn on_refresh(dirty: bool, same_wallpaper: bool) -> RefreshAction {
-    if dirty && same_wallpaper {
-        RefreshAction::KeepEdits
-    } else {
-        RefreshAction::Replace
+    match (dirty, same_wallpaper) {
+        (true, true) => RefreshAction::KeepEdits,
+        (false, true) => RefreshAction::KeepTarget,
+        _ => RefreshAction::Replace,
     }
+}
+
+/// Whether an apply's result belongs to the wallpaper now selected.
+pub fn apply_lands(selected: Option<&Path>, sent_for: &Path) -> bool {
+    selected == Some(sent_for)
+}
+
+/// Whether moving to another wallpaper first asks about the edits: not when
+/// they are already being applied.
+pub fn asks_before_switch(dirty: bool, applying_this: bool) -> bool {
+    dirty && !applying_this
+}
+
+/// The requests an apply sends: the values, then (`play`) the wallpaper on
+/// `screen` (all screens for `None`).
+pub fn apply_requests(
+    wallpaper: &Path,
+    values: &WallpaperValues,
+    screen: Option<String>,
+    play: bool,
+) -> Vec<Request> {
+    let mut out = vec![Request::SetOptions {
+        wallpaper: wallpaper.to_path_buf(),
+        values: values.clone(),
+    }];
+    if play {
+        out.push(Request::Set {
+            wallpaper: path_text(wallpaper),
+            screen,
+        });
+    }
+    out
+}
+
+/// The problems the window shows: the settings file's, then the presets
+/// file's.
+pub fn problem_text(config_error: Option<&str>, presets_error: Option<&str>) -> Option<String> {
+    let parts: Vec<String> = config_error
+        .map(crate::service::config_problem)
+        .into_iter()
+        .chain(presets_error.map(|e| format!("Your presets could not be read: {e}")))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Shows which preset the panel's values are.
@@ -746,6 +816,12 @@ fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
         show_pick(inner);
         return;
     }
+    if action == RefreshAction::KeepTarget {
+        inner.options.show(e, &e.own, inner.defaults.get());
+        *inner.draft.borrow_mut() = Draft::new(inner.options.values());
+        show_pick(inner);
+        return;
+    }
     while let Some(c) = inner.targets.first_child() {
         inner.targets.remove(&c);
     }
@@ -800,7 +876,10 @@ fn target(inner: &Inner) -> Option<String> {
 /// What runs when an apply started from a question ends.
 type AfterApply = Box<dyn FnOnce(&Outcome)>;
 
-fn apply_now(weak: Weak<Inner>, done: Option<AfterApply>) {
+/// Applies the panel's values: saves them, and with `play` also shows the
+/// wallpaper on the chosen screens. The result lands only on the wallpaper
+/// it was sent for, even if another one is selected by then.
+fn apply_now(weak: Weak<Inner>, done: Option<AfterApply>, play: bool) {
     let Some(inner) = weak.upgrade() else {
         return;
     };
@@ -810,32 +889,29 @@ fn apply_now(weak: Weak<Inner>, done: Option<AfterApply>) {
         }
         return;
     };
-    let screen = target(&inner);
     let values = inner.draft.borrow().current().clone();
+    let requests = apply_requests(&wallpaper, &values, target(&inner), play);
     inner.apply.set_sensitive(false);
+    *inner.applying.borrow_mut() = Some(wallpaper.clone());
     drop(inner);
     glib::spawn_future_local(async move {
-        let options = ask(Request::SetOptions {
-            wallpaper: wallpaper.clone(),
-            values: values.clone(),
-        })
-        .await;
-        let result = match options {
-            Ok(_) => ask(Request::Set {
-                wallpaper: path_text(&wallpaper),
-                screen,
-            })
-            .await
-            .map(|_| ()),
-            Err(e) => Err(e),
-        };
+        let mut result = Ok(());
+        for req in requests {
+            if let Err(e) = ask(req).await {
+                result = Err(e);
+                break;
+            }
+        }
         let Some(inner) = weak.upgrade() else {
             return;
         };
         inner.apply.set_sensitive(true);
+        *inner.applying.borrow_mut() = None;
         let outcome = match result {
             Ok(()) => {
-                inner.draft.borrow_mut().applied(values);
+                if apply_lands(inner.selected.borrow().as_deref(), &wallpaper) {
+                    inner.draft.borrow_mut().applied(values);
+                }
                 refresh(weak.clone());
                 Outcome::Saved
             }
@@ -845,8 +921,13 @@ fn apply_now(weak: Weak<Inner>, done: Option<AfterApply>) {
                 Outcome::Failed(msg)
             }
         };
+        let waiting: Vec<AfterApply> = inner.after_apply.borrow_mut().drain(..).collect();
+        drop(inner);
         if let Some(done) = done {
             done(&outcome);
+        }
+        for w in waiting {
+            w(&outcome);
         }
     });
 }
@@ -871,9 +952,51 @@ mod tests {
     #[test]
     fn refresh_keeps_edits_on_the_same_wallpaper() {
         assert_eq!(on_refresh(true, true), RefreshAction::KeepEdits);
-        assert_eq!(on_refresh(false, true), RefreshAction::Replace);
+        assert_eq!(on_refresh(false, true), RefreshAction::KeepTarget);
         assert_eq!(on_refresh(true, false), RefreshAction::Replace);
         assert_eq!(on_refresh(false, false), RefreshAction::Replace);
+    }
+
+    #[test]
+    fn apply_result_only_lands_on_its_wallpaper() {
+        let x = Path::new("/lib/x");
+        assert!(apply_lands(Some(x), x));
+        assert!(!apply_lands(Some(Path::new("/lib/y")), x));
+        assert!(!apply_lands(None, x));
+    }
+
+    #[test]
+    fn switching_during_an_apply_does_not_ask() {
+        assert!(asks_before_switch(true, false));
+        assert!(
+            !asks_before_switch(true, true),
+            "the edits are on their way"
+        );
+        assert!(!asks_before_switch(false, false));
+    }
+
+    #[test]
+    fn apply_from_a_question_only_saves_options() {
+        let v = WallpaperValues::default();
+        let w = Path::new("/lib/x");
+        let play = apply_requests(w, &v, Some("eDP-1".into()), true);
+        assert_eq!(play.len(), 2);
+        assert!(matches!(&play[1], Request::Set { screen: Some(s), .. } if s == "eDP-1"));
+        let save = apply_requests(w, &v, None, false);
+        assert_eq!(save.len(), 1);
+        assert!(matches!(&save[0], Request::SetOptions { .. }));
+    }
+
+    #[test]
+    fn problems_show_config_then_presets() {
+        assert_eq!(problem_text(None, None), None);
+        let p = problem_text(None, Some("presets.json could not be read")).unwrap();
+        assert!(p.contains("presets.json could not be read"), "{p}");
+        let both = problem_text(Some("bad toml"), Some("bad presets")).unwrap();
+        assert!(
+            both.contains("bad toml") && both.contains("bad presets"),
+            "{both}"
+        );
     }
     use std::path::PathBuf;
 

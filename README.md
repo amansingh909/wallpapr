@@ -34,7 +34,7 @@ It is written in Rust and built to stay out of the way. A scene playing on a 108
 
 | Your wallpapers | Settings |
 |---|---|
-| <img src="docs/screenshots/wallpapers.png" alt="The Wallpapers page: the GT-R scene selected, next to three painted wallpapers" width="460"> | <img src="docs/screenshots/settings.png" alt="The Settings page: when wallpapers pause, battery and quality" width="460"> |
+| <img src="docs/screenshots/wallpapers.png" alt="The Wallpapers page: the GT-R scene selected, next to the Aurora, Dusk hills and Silk scenes that come with Wallpapr" width="460"> | <img src="docs/screenshots/settings.png" alt="The Settings page: when wallpapers pause, battery and quality" width="460"> |
 
 ## What plays today
 
@@ -212,7 +212,7 @@ Starring the repository and reporting wallpapers that play wrong help too.
 
 Wallpapr builds on the work of others. Parts of its scene readers, particle simulator, shader translation and COSMIC support come from [kabe](https://github.com/KawaseDev/kabe), [anima](https://github.com/AkerimC/anima) and [wallpaper-hub](https://github.com/Sunrise-Valley/wallpaper-hub), all MIT licensed, and years of public work in [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) showed how scenes behave. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the details and licenses.
 
-The icon is an original painting, and so are the night road, aurora and sunset wallpapers in the screenshot. The three scenes that come with Wallpapr (Dusk hills, Silk and Aurora) are original too, drawn by Wallpapr's own shaders. The car scene in the screenshot and the clip is [Nissan GTR35](https://steamcommunity.com/sharedfiles/filedetails/?id=2055397595) by porok, from the Steam Workshop.
+The icon is an original painting. The three scenes that come with Wallpapr (Dusk hills, Silk and Aurora) are original too, drawn by Wallpapr's own shaders. The car scene in the screenshot and the clip is [Nissan GTR35](https://steamcommunity.com/sharedfiles/filedetails/?id=2055397595) by porok, from the Steam Workshop.
 
 ## License
 

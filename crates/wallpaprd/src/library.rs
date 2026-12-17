@@ -2,8 +2,156 @@
 
 use std::path::{Path, PathBuf};
 
-use wallpapr_formats::{Project, WallpaperKind};
-use wallpapr_ipc::LibraryEntry;
+use wallpapr_formats::reads::{SceneReads, read_scene_file, scene_reads};
+use wallpapr_formats::{Project, PropertyType, UserPropValue, UserProperties, WallpaperKind};
+use wallpapr_ipc::{LibraryEntry, OptionChoice, OptionInfo, OptionKind};
+
+/// An option label as plain words: HTML tags and entities removed, and
+/// Wallpaper Engine's own label keys (`ui_browse_properties_scheme_color`)
+/// turned into a phrase ("Scheme color").
+pub fn display_label(raw: &str) -> String {
+    let mut text = String::new();
+    let mut rest = raw;
+    while let Some(start) = rest.find('<') {
+        text.push_str(&rest[..start]);
+        match rest[start..].find('>') {
+            Some(end) => {
+                let tag = rest[start + 1..start + end].trim().to_ascii_lowercase();
+                if tag.starts_with("br") {
+                    text.push(' ');
+                }
+                rest = &rest[start + end + 1..];
+            }
+            None => {
+                rest = &rest[start..];
+                break;
+            }
+        }
+    }
+    text.push_str(rest);
+    let text = text
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&");
+    let trimmed = text.trim();
+    let key = trimmed
+        .strip_prefix("ui_browse_properties_")
+        .or_else(|| trimmed.strip_prefix("ui_"))
+        .filter(|k| !k.contains(char::is_whitespace));
+    let words = match key {
+        Some(k) => k.replace('_', " ").to_lowercase(),
+        None => trimmed.to_string(),
+    };
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = words.chars();
+    match chars.next() {
+        Some(first) if key.is_some() => first.to_uppercase().chain(chars).collect(),
+        _ => words,
+    }
+}
+
+/// Rounds away float noise so values compare and print cleanly.
+pub(crate) fn tidy(x: f64, places: i32) -> f64 {
+    let m = 10f64.powi(places);
+    (x * m).round() / m
+}
+
+/// A color as Wallpaper Engine writes it: "r g b", each 0 to 1.
+pub(crate) fn color_text(c: [f64; 3]) -> String {
+    c.iter()
+        .map(|v| format!("{}", tidy(v.clamp(0.0, 1.0), 4)))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// An option's creator value as JSON: a bool, a number, or text.
+pub(crate) fn default_json(kind: &PropertyType, v: &UserPropValue) -> serde_json::Value {
+    use serde_json::json;
+    match kind {
+        PropertyType::Bool => json!(v.as_bool()),
+        PropertyType::Slider => json!(tidy(v.as_f32() as f64, 6)),
+        PropertyType::Color => {
+            let c = v.as_vec3();
+            json!(color_text([c.x as f64, c.y as f64, c.z as f64]))
+        }
+        PropertyType::Combo | PropertyType::Text | PropertyType::TextInput => json!(v.as_string()),
+        _ => serde_json::Value::Null,
+    }
+}
+
+/// A wallpaper's options in the creator's order. Options are `shown` when
+/// something Wallpapr draws reads them; headings and text when a shown
+/// option follows them before the next heading.
+pub fn option_infos(props: &UserProperties, reads: &SceneReads) -> Vec<OptionInfo> {
+    let mut defs: Vec<_> = props.defs.values().collect();
+    defs.sort_by(|a, b| (a.order, &a.key).cmp(&(b.order, &b.key)));
+    let mut out: Vec<OptionInfo> = defs
+        .iter()
+        .map(|d| {
+            let kind = match d.kind {
+                PropertyType::Bool => OptionKind::Switch,
+                PropertyType::Slider => OptionKind::Slider,
+                PropertyType::Color => OptionKind::Color,
+                PropertyType::Combo => OptionKind::Choice,
+                PropertyType::TextInput => OptionKind::TextEntry,
+                PropertyType::Text => OptionKind::Label,
+                PropertyType::Group => OptionKind::Group,
+                PropertyType::File | PropertyType::Unknown(_) => OptionKind::Unsupported,
+            };
+            let mut label = display_label(&d.text);
+            if kind == OptionKind::Unsupported {
+                label = format!("{label} (not supported yet)");
+            }
+            OptionInfo {
+                key: d.key.clone(),
+                kind,
+                label,
+                default: default_json(&d.kind, &d.default_value),
+                min: d.min,
+                max: d.max,
+                step: d.step,
+                choices: d
+                    .choices
+                    .iter()
+                    .map(|c| OptionChoice {
+                        label: display_label(&c.label),
+                        value: c.value.clone(),
+                    })
+                    .collect(),
+                condition: d.condition.clone(),
+                shown: !matches!(kind, OptionKind::Label | OptionKind::Group)
+                    && reads.keys.contains(&d.key),
+            }
+        })
+        .collect();
+    for i in 0..out.len() {
+        if matches!(out[i].kind, OptionKind::Label | OptionKind::Group) {
+            let shown = out[i + 1..]
+                .iter()
+                .take_while(|o| o.kind != OptionKind::Group)
+                .any(|o| o.shown && o.kind != OptionKind::Label);
+            out[i].shown = shown;
+        }
+    }
+    out
+}
+
+/// What a scene reads; nothing when its scene file cannot be read.
+fn reads_of(p: &Project) -> SceneReads {
+    let parsed = read_scene_file(p)
+        .map_err(|e| e.to_string())
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).map_err(|e| e.to_string()));
+    match parsed {
+        Ok(scene) => scene_reads(&scene),
+        Err(e) => {
+            tracing::debug!("{}: options not listed: {e}", p.dir.display());
+            SceneReads::default()
+        }
+    }
+}
 
 fn entry(dir: &Path) -> LibraryEntry {
     let name = dir
@@ -31,6 +179,12 @@ fn entry(dir: &Path) -> LibraryEntry {
                 }
             };
             let preview = p.preview.as_deref().and_then(|f| inside(dir, f));
+            let (options, effects) = if p.kind == WallpaperKind::Scene {
+                let reads = reads_of(&p);
+                (option_infos(&p.properties, &reads), reads.effects)
+            } else {
+                (Vec::new(), Vec::new())
+            };
             LibraryEntry {
                 path: dir.to_path_buf(),
                 name,
@@ -41,8 +195,8 @@ fn entry(dir: &Path) -> LibraryEntry {
                 preview,
                 screens: Vec::new(),
                 own: Default::default(),
-                options: Vec::new(),
-                effects: Vec::new(),
+                options,
+                effects,
                 presets: Vec::new(),
             }
         }

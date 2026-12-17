@@ -160,15 +160,93 @@ pub fn settle_stopped(
     out
 }
 
-/// Fills each library entry's own values from the saved per-wallpaper
-/// values.
+/// Fills each library entry's own values and presets from the saved ones.
 pub fn mark_options(
     entries: &mut [wallpapr_ipc::LibraryEntry],
     options: &std::collections::BTreeMap<std::path::PathBuf, WallpaperValues>,
+    presets: &std::collections::BTreeMap<std::path::PathBuf, Vec<wallpapr_ipc::Preset>>,
 ) {
     for e in entries {
         e.own = options.get(&e.path).cloned().unwrap_or_default();
+        e.presets = presets.get(&e.path).cloned().unwrap_or_default();
     }
+}
+
+/// The longest text an option may hold.
+const MAX_TEXT: usize = 1024;
+
+/// One option value checked against its definition: the value to store, or
+/// `None` to drop it (a wrong kind, a choice not in the list, or the
+/// creator's own value).
+fn clean_value(
+    def: &wallpapr_formats::PropertyDef,
+    v: &serde_json::Value,
+) -> Option<serde_json::Value> {
+    use crate::library::{color_text, default_json, tidy};
+    use serde_json::json;
+    use wallpapr_formats::PropertyType as K;
+    let value = match def.kind {
+        K::Bool => json!(v.as_bool()?),
+        K::Slider => {
+            let mut x = v.as_f64().filter(|x| x.is_finite())?;
+            let lo = def.min.map(f64::from);
+            if let Some(hi) = def.max {
+                x = x.min(hi as f64);
+            }
+            if let Some(lo) = lo {
+                x = x.max(lo);
+            }
+            if let Some(step) = def.step.map(f64::from).filter(|s| *s > 0.0) {
+                let base = lo.unwrap_or(0.0);
+                x = base + ((x - base) / step).round() * step;
+            }
+            json!(tidy(x, 6))
+        }
+        K::Color => {
+            let parts: Vec<f64> = v
+                .as_str()?
+                .split_whitespace()
+                .map(|p| p.parse::<f64>().ok().filter(|x| x.is_finite()))
+                .collect::<Option<_>>()?;
+            let [r, g, b] = parts[..] else { return None };
+            json!(color_text([r, g, b]))
+        }
+        K::Combo => {
+            let text = match v {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Number(n) => n.to_string(),
+                serde_json::Value::Bool(b) => b.to_string(),
+                _ => return None,
+            };
+            def.choices.iter().any(|c| c.value == text).then_some(())?;
+            json!(text)
+        }
+        K::TextInput => {
+            let s = v.as_str()?;
+            (s.chars().count() <= MAX_TEXT).then_some(())?;
+            json!(s)
+        }
+        _ => return None,
+    };
+    (value != default_json(&def.kind, &def.default_value)).then_some(value)
+}
+
+/// A wallpaper's values checked against its option definitions: unknown
+/// keys, values of the wrong kind and values equal to the creator's are
+/// dropped, numbers are clamped, and particle values are cleaned.
+pub fn clean_values(
+    defs: &std::collections::HashMap<String, wallpapr_formats::PropertyDef>,
+    v: WallpaperValues,
+) -> WallpaperValues {
+    let mut v = v.clean_particles();
+    v.options = std::mem::take(&mut v.options)
+        .into_iter()
+        .filter_map(|(k, val)| {
+            let clean = clean_value(defs.get(&k)?, &val)?;
+            Some((k, clean))
+        })
+        .collect();
+    v
 }
 
 /// A wallpaper's load error as `wallpapr status` and the app show it. With

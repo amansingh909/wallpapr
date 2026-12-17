@@ -550,7 +550,7 @@ impl Service {
                     })
                     .collect();
                 mark_screens(&mut entries, &showing);
-                mark_options(&mut entries, &self.state.options);
+                mark_options(&mut entries, &self.state.options, &Default::default());
                 Reply::with(format!("{} wallpapers", entries.len()), &entries)
             }
             Request::Settings => Reply::with("settings", &self.config),
@@ -686,7 +686,11 @@ impl Service {
         if !entries.iter().any(|e| e.path == wallpaper) {
             return Reply::err(format!("{} is not in your library", wallpaper.display()));
         }
-        let o = values.clean_particles();
+        let defs = match wallpapr_formats::Project::load(&wallpaper) {
+            Ok(p) => p.properties.defs,
+            Err(e) => return Reply::err(format!("{}: {e}", wallpaper.display())),
+        };
+        let o = crate::rules::clean_values(&defs, values);
         if o.is_default() {
             self.state.options.remove(&wallpaper);
         } else {

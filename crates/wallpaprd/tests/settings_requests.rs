@@ -155,7 +155,7 @@ fn list_has_previews_and_screens() {
             ..Default::default()
         },
     );
-    wallpaprd::rules::mark_options(&mut entries, &options);
+    wallpaprd::rules::mark_options(&mut entries, &options, &Default::default());
     assert_eq!(entries[0].own.particle_speed, Some(0.2));
     assert_eq!(entries[0].own.particle_size, None);
 }

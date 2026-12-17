@@ -77,7 +77,7 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="0.1.0" date="2026-12-16">
+    <release version="0.1.0" date="2026-12-17">
       <description>
         <p>First release. Plays Wallpaper Engine scene wallpapers on COSMIC, with a window to browse and set them, pause rules for covered screens, the screen you are not using and battery, and an icon in the top panel.</p>
       </description>

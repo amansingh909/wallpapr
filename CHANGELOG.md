@@ -4,7 +4,7 @@ Every release of Wallpapr is recorded here. The format follows [Keep a Changelog
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-16
+## [0.1.0] - 2026-12-17
 
 The first release.
 

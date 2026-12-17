@@ -49,7 +49,7 @@ It is written in Rust and built to stay out of the way. A scene playing on a 108
 | 3D scenes (models, skyboxes) | Not yet. Scenes built mostly from 3D models do not load. |
 | Video, web and application wallpapers | Not yet. Application wallpapers are Windows programs, so they never will. |
 
-Each release is checked against 19 scenes: Wallpaper Engine's 16 samples and three Workshop wallpapers. Today 7 play completely, 8 play with some of the parts above left out, and 4 full 3D scenes do not load yet.
+Each release is checked against 19 scenes: Wallpaper Engine's 16 samples and three Workshop wallpapers. Today 6 play completely, 8 play with some of the parts above left out, 1 loads but draws nothing yet, and 4 full 3D scenes do not load yet.
 
 ## What you need
 

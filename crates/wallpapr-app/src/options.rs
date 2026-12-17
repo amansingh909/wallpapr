@@ -77,6 +77,32 @@ fn slider_value(info: &OptionInfo, x: f64) -> f64 {
     tidy(x, 6)
 }
 
+/// A slider option's range and step as GTK can draw them: finite, the
+/// minimum below the maximum. A missing or empty range gets one unit and a
+/// bad step a hundredth of the range. `None` when no usable range exists
+/// (numbers too large or not numbers), so the option is shown as text.
+fn slider_range(info: &OptionInfo) -> Option<(f64, f64, f64)> {
+    let lo = info.min.map_or(0.0, f64::from);
+    if !lo.is_finite() {
+        return None;
+    }
+    let hi = info
+        .max
+        .map(f64::from)
+        .filter(|h| h.is_finite() && *h > lo)
+        .unwrap_or(lo + 1.0);
+    let span = hi - lo;
+    if !(span.is_finite() && span > 0.0 && hi > lo) {
+        return None;
+    }
+    let step = info
+        .step
+        .map(f64::from)
+        .filter(|s| s.is_finite() && *s > 0.0 && *s <= span)
+        .unwrap_or(span / 100.0);
+    Some((lo, hi, tidy(step, 6)))
+}
+
 /// A slider that the mouse wheel never moves (the page scrolls instead).
 fn slider(lo: f64, hi: f64, step: f64, digits: i32) -> gtk::Scale {
     let s = gtk::Scale::with_range(gtk::Orientation::Horizontal, lo, hi, step);
@@ -332,22 +358,15 @@ fn build_row(inner: &Rc<Inner>, info: &OptionInfo) -> Row {
             s.connect_active_notify(move |w| notify(w));
             Control::Switch(s)
         }
-        OptionKind::Slider => {
-            let lo = info.min.unwrap_or(0.0) as f64;
-            let hi = info
-                .max
-                .map(f64::from)
-                .filter(|h| *h > lo)
-                .unwrap_or(lo + 1.0);
-            let step = info
-                .step
-                .map(f64::from)
-                .filter(|s| *s > 0.0)
-                .unwrap_or((hi - lo) / 100.0);
-            let s = slider(lo, hi, step, digits_for(step));
-            s.connect_value_changed(changed(inner));
-            Control::Slider(s)
-        }
+        OptionKind::Slider => match slider_range(info) {
+            Some((lo, hi, step)) => {
+                let s = slider(lo, hi, step, digits_for(step));
+                s.connect_value_changed(changed(inner));
+                Control::Slider(s)
+            }
+            // A range GTK cannot draw (it would refuse to make the slider).
+            None => Control::Static,
+        },
         OptionKind::Color => {
             let b = gtk::ColorDialogButton::new(Some(gtk::ColorDialog::new()));
             b.set_valign(gtk::Align::Center);
@@ -443,6 +462,44 @@ fn update_conditions(inner: &Inner) {
 mod tests {
     use super::*;
     use wallpapr_ipc::OptionKind;
+
+    #[test]
+    fn slider_ranges_gtk_can_build() {
+        let mut i = info("x", json!(0.0));
+        i.kind = OptionKind::Slider;
+        i.min = Some(0.0);
+        i.max = Some(1.0);
+        i.step = Some(0.1);
+        assert_eq!(slider_range(&i), Some((0.0, 1.0, 0.1)));
+        i.step = None;
+        assert_eq!(slider_range(&i), Some((0.0, 1.0, 0.01)));
+        i.max = None;
+        assert_eq!(
+            slider_range(&i),
+            Some((0.0, 1.0, 0.01)),
+            "no maximum: one unit"
+        );
+        i.min = Some(1e16);
+        assert_eq!(slider_range(&i), None, "min + 1 == min");
+        i.min = Some(f32::INFINITY);
+        assert_eq!(slider_range(&i), None);
+        i.min = Some(f32::NAN);
+        assert_eq!(slider_range(&i), None);
+        i.min = Some(5.0);
+        i.max = Some(5.0);
+        assert_eq!(
+            slider_range(&i),
+            Some((5.0, 6.0, 0.01)),
+            "an empty range gets one unit"
+        );
+        i.max = Some(10.0);
+        i.step = Some(f32::INFINITY);
+        assert_eq!(
+            slider_range(&i),
+            Some((5.0, 10.0, 0.05)),
+            "a bad step falls back"
+        );
+    }
 
     #[test]
     fn colors_round_trip() {

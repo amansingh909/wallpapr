@@ -7,11 +7,12 @@ use std::rc::{Rc, Weak};
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use wallpapr_ipc::{LibraryEntry, Request, Settings, Status};
+use wallpapr_ipc::{LibraryEntry, Request, Settings, Status, WallpaperValues};
 
+use crate::draft::Draft;
+use crate::options::OptionsBox;
 use crate::service::ask;
 use crate::thumbs;
-use crate::wheel::scroll_page_not_value;
 
 /// Shows a problem in the window (`None` clears it).
 pub type Notify = Rc<dyn Fn(Option<String>)>;
@@ -26,11 +27,9 @@ struct Inner {
     defaults: Cell<(f32, f32)>,
     thumbs: RefCell<HashMap<PathBuf, gdk::Texture>>,
     selected: RefCell<Option<PathBuf>>,
-    /// The details panel's own particle speed and size (`None`: defaults).
-    own: Cell<(Option<f32>, Option<f32>)>,
-    /// Set while the code moves the scales, so moves are not taken as the
-    /// user's.
-    moving: Cell<bool>,
+    /// The selected wallpaper's own values: saved, and as edited.
+    draft: RefCell<Draft<WallpaperValues>>,
+    options: OptionsBox,
     notify: Notify,
     grid: gtk::FlowBox,
     search: gtk::SearchEntry,
@@ -45,8 +44,6 @@ struct Inner {
     playing: gtk::Label,
     reason: gtk::Label,
     targets: gtk::Box,
-    speed: gtk::Scale,
-    size: gtk::Scale,
     apply: gtk::Button,
 }
 
@@ -74,17 +71,6 @@ fn label(text: &str, classes: &[&str]) -> gtk::Label {
         .wrap(true)
         .css_classes(classes.to_vec())
         .build()
-}
-
-fn scale(lo: f64, hi: f64) -> gtk::Scale {
-    let s = gtk::Scale::with_range(gtk::Orientation::Horizontal, lo, hi, 0.05);
-    s.set_digits(2);
-    s.set_draw_value(true);
-    s.set_value_pos(gtk::PositionType::Right);
-    s.add_mark(1.0, gtk::PositionType::Bottom, Some("normal"));
-    s.set_hexpand(true);
-    scroll_page_not_value(&s);
-    s
 }
 
 fn kind_text(kind: &str) -> String {
@@ -146,11 +132,10 @@ impl WallpapersPage {
             .orientation(gtk::Orientation::Horizontal)
             .css_classes(["linked"])
             .build();
-        let speed = scale(0.05, 4.0);
-        let size = scale(0.1, 4.0);
         let reset = gtk::Button::with_label("Reset");
         reset.set_tooltip_text(Some(
-            "Use the default particle speed and size from Settings",
+            "Use the creator's options, every effect at its normal size, and the \
+             particle speed and size from Settings",
         ));
         let apply = gtk::Button::builder()
             .label("Apply")
@@ -172,10 +157,6 @@ impl WallpapersPage {
         details.append(&reason);
         details.append(&label("Show on", &["heading"]));
         details.append(&targets);
-        details.append(&label("Particle speed", &["heading"]));
-        details.append(&speed);
-        details.append(&label("Particle size", &["heading"]));
-        details.append(&size);
         let footer = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(8)
@@ -212,30 +193,38 @@ impl WallpapersPage {
         page.append(&gtk::Separator::new(gtk::Orientation::Vertical));
         page.append(&side_column);
 
-        let inner = Rc::new(Inner {
-            entries: RefCell::new(Vec::new()),
-            screens: RefCell::new(Vec::new()),
-            defaults: Cell::new((1.0, 1.0)),
-            thumbs: RefCell::new(HashMap::new()),
-            selected: RefCell::new(None),
-            own: Cell::new((None, None)),
-            moving: Cell::new(false),
-            notify,
-            grid,
-            search: search.clone(),
-            empty,
-            details,
-            footer,
-            nothing,
-            preview,
-            title,
-            kind,
-            playing,
-            reason,
-            targets,
-            speed,
-            size,
-            apply,
+        let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {
+            let weak = weak.clone();
+            let options = OptionsBox::new(Rc::new(move || {
+                if let Some(inner) = weak.upgrade() {
+                    let values = inner.options.values();
+                    inner.draft.borrow_mut().edit(|v| *v = values);
+                }
+            }));
+            details.append(&options.widget);
+            Inner {
+                entries: RefCell::new(Vec::new()),
+                screens: RefCell::new(Vec::new()),
+                defaults: Cell::new((1.0, 1.0)),
+                thumbs: RefCell::new(HashMap::new()),
+                selected: RefCell::new(None),
+                draft: RefCell::new(Draft::new(WallpaperValues::default())),
+                options,
+                notify,
+                grid,
+                search: search.clone(),
+                empty,
+                details,
+                footer,
+                nothing,
+                preview,
+                title,
+                kind,
+                playing,
+                reason,
+                targets,
+                apply,
+            }
         });
         let weak = Rc::downgrade(&inner);
         inner.grid.set_filter_func(glib::clone!(
@@ -276,37 +265,18 @@ impl WallpapersPage {
                 }
             }
         ));
-        inner.speed.connect_value_changed(glib::clone!(
-            #[strong]
-            weak,
-            move |s| {
-                if let Some(inner) = weak.upgrade()
-                    && !inner.moving.get()
-                {
-                    let (_, size) = inner.own.get();
-                    inner.own.set((Some(s.value() as f32), size));
-                }
-            }
-        ));
-        inner.size.connect_value_changed(glib::clone!(
-            #[strong]
-            weak,
-            move |s| {
-                if let Some(inner) = weak.upgrade()
-                    && !inner.moving.get()
-                {
-                    let (speed, _) = inner.own.get();
-                    inner.own.set((speed, Some(s.value() as f32)));
-                }
-            }
-        ));
         reset.connect_clicked(glib::clone!(
             #[strong]
             weak,
             move |_| {
-                if let Some(inner) = weak.upgrade() {
-                    inner.own.set((None, None));
-                    set_scales(&inner);
+                if let Some(inner) = weak.upgrade()
+                    && let Some(e) = selected_entry(&inner)
+                {
+                    inner
+                        .options
+                        .show(&e, &WallpaperValues::default(), inner.defaults.get());
+                    let values = inner.options.values();
+                    inner.draft.borrow_mut().edit(|v| *v = values);
                 }
             }
         ));
@@ -447,13 +417,16 @@ fn load_thumb(weak: Weak<Inner>, wallpaper: PathBuf, preview: PathBuf, picture: 
     });
 }
 
-fn set_scales(inner: &Inner) {
-    let (speed, size) = inner.own.get();
-    let (d_speed, d_size) = inner.defaults.get();
-    inner.moving.set(true);
-    inner.speed.set_value(speed.unwrap_or(d_speed) as f64);
-    inner.size.set_value(size.unwrap_or(d_size) as f64);
-    inner.moving.set(false);
+/// The library entry of the selected wallpaper.
+fn selected_entry(inner: &Inner) -> Option<LibraryEntry> {
+    let selected = inner.selected.borrow();
+    let path = selected.as_ref()?;
+    inner
+        .entries
+        .borrow()
+        .iter()
+        .find(|e| &e.path == path)
+        .cloned()
 }
 
 fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
@@ -488,8 +461,9 @@ fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
         b.set_group(Some(&all));
         inner.targets.append(&b);
     }
-    inner.own.set((e.own.particle_speed, e.own.particle_size));
-    set_scales(inner);
+    inner.options.widget.set_visible(e.playable);
+    inner.options.show(e, &e.own, inner.defaults.get());
+    *inner.draft.borrow_mut() = Draft::new(e.own.clone());
 }
 
 fn load_preview(weak: Weak<Inner>, wallpaper: PathBuf, preview: PathBuf) {
@@ -534,25 +508,13 @@ fn apply_clicked(weak: Weak<Inner>) {
         return;
     };
     let screen = target(&inner);
-    let (particle_speed, particle_size) = inner.own.get();
-    // Values the panel cannot edit yet are sent back as saved.
-    let saved = inner
-        .entries
-        .borrow()
-        .iter()
-        .find(|e| e.path == wallpaper)
-        .map(|e| e.own.clone())
-        .unwrap_or_default();
+    let values = inner.draft.borrow().current().clone();
     inner.apply.set_sensitive(false);
     drop(inner);
     glib::spawn_future_local(async move {
         let options = ask(Request::SetOptions {
             wallpaper: wallpaper.clone(),
-            values: wallpapr_ipc::WallpaperValues {
-                particle_speed,
-                particle_size,
-                ..saved
-            },
+            values: values.clone(),
         })
         .await;
         let result = match options {
@@ -569,7 +531,10 @@ fn apply_clicked(weak: Weak<Inner>) {
         };
         inner.apply.set_sensitive(true);
         match result {
-            Ok(()) => refresh(weak.clone()),
+            Ok(()) => {
+                inner.draft.borrow_mut().applied(values);
+                refresh(weak.clone())
+            }
             Err(e) => (inner.notify)(Some(format!("Could not apply the wallpaper: {e}"))),
         }
     });

@@ -2,9 +2,9 @@
 //! draws the wallpapers and keeps running when the window closes.
 
 mod about;
-#[allow(dead_code)] // Used by the options panel (next commit).
 mod condition;
 mod draft;
+mod options;
 mod scheme;
 mod service;
 mod settings;

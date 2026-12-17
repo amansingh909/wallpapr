@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 gtk = { version = "0.9", package = "gtk4", features = ["v4_14"] }
 wallpapr-ipc = { path = "../wallpapr-ipc" }
+serde.workspace = true
 serde_json.workspace = true
 image.workspace = true
 

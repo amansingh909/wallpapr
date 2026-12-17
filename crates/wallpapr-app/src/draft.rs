@@ -1,5 +1,8 @@
-//! Settings edited on the page but not applied yet.
+//! Values edited in the window but not applied yet: the settings, or one
+//! wallpaper's own values.
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use wallpapr_ipc::Settings;
 
 /// How an apply ended.
@@ -20,22 +23,31 @@ impl Outcome {
     }
 }
 
-/// The settings Wallpapr runs with and the page's edited copy.
+/// What Wallpapr runs with and the window's edited copy.
 #[derive(Debug, Default)]
-pub struct Draft {
-    saved: Settings,
-    current: Settings,
+pub struct Draft<T = Settings> {
+    saved: T,
+    current: T,
     /// Counts applies, so a read that started before one can be told apart.
     generation: u64,
 }
 
-impl Draft {
-    pub fn current(&self) -> &Settings {
+impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Draft<T> {
+    /// A draft with nothing edited yet.
+    pub fn new(saved: T) -> Draft<T> {
+        Draft {
+            current: saved.clone(),
+            saved,
+            generation: 0,
+        }
+    }
+
+    pub fn current(&self) -> &T {
         &self.current
     }
 
     #[cfg(test)]
-    pub fn saved(&self) -> &Settings {
+    pub fn saved(&self) -> &T {
         &self.saved
     }
 
@@ -44,7 +56,7 @@ impl Draft {
         self.saved != self.current
     }
 
-    pub fn edit(&mut self, change: impl FnOnce(&mut Settings)) {
+    pub fn edit(&mut self, change: impl FnOnce(&mut T)) {
         change(&mut self.current);
     }
 
@@ -60,7 +72,7 @@ impl Draft {
     /// changes nothing. While edits wait, they stay, and settings changed
     /// elsewhere (a hand edit and `wallpapr reload`) are taken for every
     /// setting not edited here.
-    pub fn loaded(&mut self, s: Settings, started: u64) -> Option<Settings> {
+    pub fn loaded(&mut self, s: T, started: u64) -> Option<T> {
         if started != self.generation {
             return None;
         }
@@ -76,13 +88,13 @@ impl Draft {
     }
 
     /// `sent` was applied: it is what Wallpapr runs with now.
-    pub fn applied(&mut self, sent: Settings) {
+    pub fn applied(&mut self, sent: T) {
         self.saved = sent;
         self.generation += 1;
     }
 
     /// Drops the edits and returns the settings to show again.
-    pub fn discard(&mut self) -> Settings {
+    pub fn discard(&mut self) -> T {
         self.current = self.saved.clone();
         self.current.clone()
     }
@@ -90,7 +102,7 @@ impl Draft {
 
 /// `current` moved from `old` onto `new`: every setting not edited here
 /// (still equal to `old`) takes its value from `new`.
-fn rebase(old: &Settings, current: &Settings, new: &Settings) -> Settings {
+fn rebase<T: Clone + Serialize + DeserializeOwned>(old: &T, current: &T, new: &T) -> T {
     let (Ok(old), Ok(mut cur), Ok(new)) = (
         serde_json::to_value(old),
         serde_json::to_value(current),
@@ -112,6 +124,19 @@ fn rebase(old: &Settings, current: &Settings, new: &Settings) -> Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn draft_works_for_wallpaper_values() {
+        use wallpapr_ipc::WallpaperValues;
+        let mut d = Draft::new(WallpaperValues::default());
+        assert!(!d.is_dirty());
+        d.edit(|v| {
+            v.effect_sizes.insert("Smoke cloud".into(), 2.0);
+        });
+        assert!(d.is_dirty());
+        assert_eq!(d.discard(), WallpaperValues::default());
+        assert!(!d.is_dirty());
+    }
+
     use super::*;
 
     fn draft() -> Draft {

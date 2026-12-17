@@ -25,10 +25,33 @@ pub fn path() -> Option<PathBuf> {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    let base = var("XDG_STATE_HOME")
+    path_from(var("XDG_STATE_HOME"), var("HOME"))
+}
+
+/// [`path`] from the two variables; a relative state folder is ignored,
+/// as the XDG rules say.
+pub fn path_from(state_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    let base = state_home
         .filter(|p| p.is_absolute())
-        .or_else(|| var("HOME").map(|h| h.join(".local/state")))?;
+        .or_else(|| home.map(|h| h.join(".local/state")))?;
     Some(base.join("wallpapr/window.json"))
+}
+
+/// Shrinks a saved size to fit the largest screen (`(width, height)` in
+/// logical pixels), so a size saved on a big monitor still fits a laptop
+/// screen on its own. With no screens known the size is kept.
+pub fn fit(s: WindowState, screens: &[(i32, i32)]) -> WindowState {
+    let Some(&(w, h)) = screens
+        .iter()
+        .max_by_key(|(w, h)| i64::from(*w) * i64::from(*h))
+    else {
+        return s;
+    };
+    WindowState {
+        width: s.width.min(w),
+        height: s.height.min(h),
+        ..s
+    }
 }
 
 /// The saved state, or [`DEFAULT`] when there is none or it is unreadable.
@@ -112,4 +135,32 @@ mod tests {
     // the details panel; checked when the crate builds.
     const _: () = assert!(DEFAULT.width <= 1920 && DEFAULT.height <= 1080 - 80);
     const _: () = assert!(DEFAULT.height >= 800);
+
+    #[test]
+    fn relative_state_home_is_ignored() {
+        let home = Some(PathBuf::from("/home/u"));
+        assert_eq!(
+            path_from(Some("rel/state".into()), home.clone()),
+            Some(PathBuf::from("/home/u/.local/state/wallpapr/window.json"))
+        );
+        assert_eq!(
+            path_from(Some("/s".into()), home),
+            Some(PathBuf::from("/s/wallpapr/window.json"))
+        );
+        assert_eq!(path_from(None, None), None);
+    }
+
+    #[test]
+    fn saved_size_fits_the_largest_screen() {
+        let big = WindowState {
+            width: 2400,
+            height: 1350,
+            maximized: false,
+        };
+        let fitted = fit(big, &[(1920, 1080)]);
+        assert_eq!((fitted.width, fitted.height), (1920, 1080));
+        // With the big monitor back, the size is not shrunk.
+        assert_eq!(fit(big, &[(1920, 1080), (2560, 1440)]), big);
+        assert_eq!(fit(big, &[]), big);
+    }
 }

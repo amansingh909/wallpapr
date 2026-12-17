@@ -23,6 +23,7 @@ pub fn present(app: &gtk::Application) {
         .as_deref()
         .map(winstate::load)
         .unwrap_or(winstate::DEFAULT);
+    let state = winstate::fit(state, &screen_sizes());
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Wallpapr")
@@ -126,6 +127,9 @@ pub fn present(app: &gtk::Application) {
     window.add_action(&refresh);
     app.set_accels_for_action("win.refresh", &["F5", "<Ctrl>r"]);
 
+    // Set while the "apply your changes?" dialog is up, so a second close
+    // request does not open another.
+    let asking = Rc::new(std::cell::Cell::new(false));
     window.connect_close_request(glib::clone!(
         #[strong]
         settings,
@@ -141,10 +145,23 @@ pub fn present(app: &gtk::Application) {
                     eprintln!("wallpapr-app: could not save the window size: {e}");
                 }
             }
+            if settings.applying() {
+                // Close once the save on its way is answered; closing again
+                // then asks about any edits made meanwhile.
+                let weak = w.downgrade();
+                settings.when_applied(move |outcome| {
+                    if let (true, Some(w)) = (outcome.lets_window_close(), weak.upgrade()) {
+                        w.close();
+                    }
+                });
+                return glib::Propagation::Stop;
+            }
             if !settings.has_changes() {
                 return glib::Propagation::Proceed;
             }
-            ask_about_changes(w, settings.clone());
+            if !asking.replace(true) {
+                ask_about_changes(w, settings.clone(), asking.clone());
+            }
             glib::Propagation::Stop
         }
     ));
@@ -171,7 +188,11 @@ pub fn present(app: &gtk::Application) {
 
 /// Asks what to do with settings edited but not applied when the window
 /// closes: keep the window, drop them, or apply them and then close.
-fn ask_about_changes(window: &gtk::ApplicationWindow, settings: Rc<SettingsPage>) {
+fn ask_about_changes(
+    window: &gtk::ApplicationWindow,
+    settings: Rc<SettingsPage>,
+    asking: Rc<std::cell::Cell<bool>>,
+) {
     let dialog = gtk::AlertDialog::builder()
         .modal(true)
         .message("Apply your settings changes?")
@@ -182,6 +203,7 @@ fn ask_about_changes(window: &gtk::ApplicationWindow, settings: Rc<SettingsPage>
         .build();
     let weak = window.downgrade();
     dialog.choose(Some(window), gtk::gio::Cancellable::NONE, move |choice| {
+        asking.set(false);
         let Some(window) = weak.upgrade() else {
             return;
         };
@@ -192,9 +214,10 @@ fn ask_about_changes(window: &gtk::ApplicationWindow, settings: Rc<SettingsPage>
             }
             Ok(2) => {
                 let weak = window.downgrade();
-                // A failed apply keeps the window open with the problem shown.
-                settings.apply(move |saved| {
-                    if let (true, Some(w)) = (saved, weak.upgrade()) {
+                // A failed or partly failed apply keeps the window open
+                // with the problem shown.
+                settings.apply(move |outcome| {
+                    if let (true, Some(w)) = (outcome.lets_window_close(), weak.upgrade()) {
                         w.close();
                     }
                 });
@@ -202,4 +225,19 @@ fn ask_about_changes(window: &gtk::ApplicationWindow, settings: Rc<SettingsPage>
             _ => {}
         }
     });
+}
+
+/// Every screen's size in logical pixels, for fitting a saved window size.
+fn screen_sizes() -> Vec<(i32, i32)> {
+    let Some(display) = gtk::gdk::Display::default() else {
+        return Vec::new();
+    };
+    let monitors = display.monitors();
+    (0..monitors.n_items())
+        .filter_map(|i| monitors.item(i).and_downcast::<gtk::gdk::Monitor>())
+        .map(|m| {
+            let g = m.geometry();
+            (g.width(), g.height())
+        })
+        .collect()
 }

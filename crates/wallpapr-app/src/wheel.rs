@@ -1,5 +1,6 @@
-//! Mouse wheel over a slider or a choice list scrolls the page instead of
-//! changing the value, so scrolling past a control never changes a setting.
+//! The mouse wheel over a slider scrolls the page instead of changing the
+//! value, so scrolling past a control never changes a setting. (GTK's
+//! choice lists already ignore the wheel.)
 
 use gtk::prelude::*;
 

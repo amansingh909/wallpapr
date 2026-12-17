@@ -9,7 +9,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use wallpapr_ipc::{Action, BatteryAction, Gpu, Request, Settings, Status};
 
-use crate::draft::Draft;
+use crate::draft::{Draft, Outcome};
 use crate::service::ask;
 use crate::wallpapers::Notify;
 use crate::wheel::scroll_page_not_value;
@@ -70,8 +70,8 @@ pub fn nearest(choices: &[f32], value: f32) -> u32 {
     best as u32
 }
 
-/// Runs once an apply finishes: `true` when the settings were saved.
-type AfterApply = Box<dyn FnOnce(bool)>;
+/// Runs once an apply finishes, with how it ended.
+type AfterApply = Box<dyn FnOnce(&Outcome)>;
 
 struct Inner {
     /// What Wallpapr runs with and the edits waiting for Apply.
@@ -81,12 +81,14 @@ struct Inner {
     /// Set while the code fills the controls, so fills are not sent back.
     loading: Cell<bool>,
     page: gtk::Box,
+    /// A save is on its way; Apply and Discard wait for it.
     in_flight: Cell<bool>,
     /// Waits for the apply in flight.
     after_apply: RefCell<Vec<AfterApply>>,
     /// The bar with Apply and Discard, shown while edits wait.
     bar: gtk::Revealer,
-    dirty: Cell<bool>,
+    /// Apply and Discard, locked while a save is on its way.
+    actions: gtk::ActionBar,
     notify: Notify,
     fullscreen: gtk::DropDown,
     maximized: gtk::DropDown,
@@ -385,7 +387,7 @@ impl SettingsPage {
             in_flight: Cell::new(false),
             after_apply: RefCell::new(Vec::new()),
             bar,
-            dirty: Cell::new(false),
+            actions: actions.clone(),
             notify,
             fullscreen,
             maximized,
@@ -423,8 +425,22 @@ impl SettingsPage {
         self.inner.draft.borrow().is_dirty()
     }
 
+    /// Whether a save is on its way.
+    pub fn applying(&self) -> bool {
+        self.inner.in_flight.get()
+    }
+
+    /// Runs `done` once the save on its way finishes (at once if none is).
+    pub fn when_applied(&self, done: impl FnOnce(&Outcome) + 'static) {
+        if self.applying() {
+            self.inner.after_apply.borrow_mut().push(Box::new(done));
+        } else {
+            done(&Outcome::Saved);
+        }
+    }
+
     /// Applies the waiting edits; `done` learns whether they were saved.
-    pub fn apply(&self, done: impl FnOnce(bool) + 'static) {
+    pub fn apply(&self, done: impl FnOnce(&Outcome) + 'static) {
         apply_now(&Rc::downgrade(&self.inner), Some(Box::new(done)));
     }
 
@@ -514,6 +530,7 @@ fn edit(weak: &Weak<Inner>, change: impl FnOnce(&mut Settings)) {
 
 fn update_bar(inner: &Inner) {
     inner.bar.set_reveal_child(inner.draft.borrow().is_dirty());
+    inner.actions.set_sensitive(!inner.in_flight.get());
 }
 
 fn apply_now(weak: &Weak<Inner>, done: Option<AfterApply>) {
@@ -523,18 +540,22 @@ fn apply_now(weak: &Weak<Inner>, done: Option<AfterApply>) {
     if let Some(done) = done {
         inner.after_apply.borrow_mut().push(done);
     }
-    if !inner.draft.borrow().is_dirty() && !inner.in_flight.get() {
-        finish_apply(&inner, true);
+    // One save at a time; the one on its way answers the waiting callers.
+    if inner.in_flight.get() {
+        return;
+    }
+    if !inner.draft.borrow().is_dirty() {
+        finish_apply(&inner, &Outcome::Saved);
         return;
     }
     drop(inner);
     send(weak.clone());
 }
 
-fn finish_apply(inner: &Inner, saved: bool) {
+fn finish_apply(inner: &Inner, outcome: &Outcome) {
     let waiting: Vec<AfterApply> = inner.after_apply.borrow_mut().drain(..).collect();
     for f in waiting {
-        f(saved);
+        f(outcome);
     }
 }
 
@@ -542,22 +563,22 @@ fn discard_now(weak: &Weak<Inner>) {
     let Some(inner) = weak.upgrade() else {
         return;
     };
+    if inner.in_flight.get() {
+        return;
+    }
     let shown = inner.draft.borrow_mut().discard();
     show(&inner, &shown, None);
     update_bar(&inner);
-    (inner.notify)(None);
 }
 
-/// Sends the current settings; one request at a time, the newest last.
+/// Sends the edited settings. Apply and Discard stay locked until the
+/// answer, so only one save is ever on its way.
 fn send(weak: Weak<Inner>) {
     let Some(inner) = weak.upgrade() else {
         return;
     };
-    if inner.in_flight.get() {
-        inner.dirty.set(true);
-        return;
-    }
     inner.in_flight.set(true);
+    update_bar(&inner);
     let settings = inner.draft.borrow().current().clone();
     drop(inner);
     glib::spawn_future_local(async move {
@@ -569,29 +590,28 @@ fn send(weak: Weak<Inner>) {
             return;
         };
         inner.in_flight.set(false);
-        if inner.dirty.replace(false) {
-            send(weak.clone());
-            return;
-        }
-        match reply {
+        let outcome = match reply {
             Ok(r) => {
                 inner.draft.borrow_mut().applied(settings);
-                update_bar(&inner);
                 if r.message == "settings saved" {
                     (inner.notify)(None);
+                    Outcome::Saved
                 } else {
                     // Saved with a note, like a login change systemd refused.
-                    (inner.notify)(Some(r.message));
+                    (inner.notify)(Some(r.message.clone()));
                     refresh(weak.clone());
+                    Outcome::SavedWithNote(r.message)
                 }
-                finish_apply(&inner, true);
             }
             Err(e) => {
                 // The edits stay waiting, so nothing is lost.
-                (inner.notify)(Some(format!("Could not save the settings: {e}")));
-                finish_apply(&inner, false);
+                let m = format!("Could not save the settings: {e}");
+                (inner.notify)(Some(m.clone()));
+                Outcome::Failed(m)
             }
-        }
+        };
+        update_bar(&inner);
+        finish_apply(&inner, &outcome);
     });
 }
 
@@ -619,6 +639,10 @@ fn pick_folder(
 }
 
 fn refresh(weak: Weak<Inner>) {
+    // A read that started before an apply finished is out of date.
+    let Some(started) = weak.upgrade().map(|i| i.draft.borrow().generation()) else {
+        return;
+    };
     glib::spawn_future_local(async move {
         let settings = ask(Request::Settings).await;
         let status = ask(Request::Status).await;
@@ -631,7 +655,7 @@ fn refresh(weak: Weak<Inner>) {
                     .ok()
                     .and_then(|r| serde_json::from_value::<Status>(r.data).ok());
                 // Edits waiting for Apply stay on the page.
-                let shown = inner.draft.borrow_mut().loaded(s);
+                let shown = inner.draft.borrow_mut().loaded(s, started);
                 match shown {
                     Some(s) => show(&inner, &s, status.as_ref()),
                     None => show_status(&inner, status.as_ref()),

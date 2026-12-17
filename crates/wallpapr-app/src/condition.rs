@@ -8,7 +8,9 @@ use serde_json::Value;
 /// Whether `expr` holds, reading `<key>.value` through `value_of`. Empty or
 /// unreadable expressions count as true.
 pub fn shown(expr: &str, value_of: &dyn Fn(&str) -> Option<Value>) -> bool {
-    if expr.trim().is_empty() {
+    // Conditions come from downloaded wallpapers: past these sizes they are
+    // not read at all, so a hostile one cannot exhaust the stack.
+    if expr.trim().is_empty() || expr.len() > MAX_LEN {
         return true;
     }
     let Some(tokens) = tokens(expr) else {
@@ -17,6 +19,7 @@ pub fn shown(expr: &str, value_of: &dyn Fn(&str) -> Option<Value>) -> bool {
     let mut p = Parser {
         tokens,
         at: 0,
+        depth: 0,
         value_of,
     };
     match p.or() {
@@ -24,6 +27,11 @@ pub fn shown(expr: &str, value_of: &dyn Fn(&str) -> Option<Value>) -> bool {
         _ => true,
     }
 }
+
+/// The longest condition read, in bytes.
+const MAX_LEN: usize = 2048;
+/// The deepest nesting of `!` and parentheses read.
+const MAX_DEPTH: usize = 64;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
@@ -144,6 +152,8 @@ impl V {
 struct Parser<'a> {
     tokens: Vec<Tok>,
     at: usize,
+    /// Current nesting of `!` and parentheses.
+    depth: usize,
     value_of: &'a dyn Fn(&str) -> Option<Value>,
 }
 
@@ -217,10 +227,22 @@ impl Parser<'_> {
         Some(v)
     }
 
+    /// Runs `f` one level deeper; `None` past [`MAX_DEPTH`].
+    fn nested(&mut self, f: impl FnOnce(&mut Self) -> Option<V>) -> Option<V> {
+        if self.depth >= MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let v = f(self);
+        self.depth -= 1;
+        v
+    }
+
     fn unary(&mut self) -> Option<V> {
         if self.peek_op(&["!"]).is_some() {
             self.at += 1;
-            return Some(V::Bool(!self.unary()?.truthy()));
+            let v = self.nested(|p| p.unary())?;
+            return Some(V::Bool(!v.truthy()));
         }
         self.primary()
     }
@@ -234,7 +256,7 @@ impl Parser<'_> {
     fn primary(&mut self) -> Option<V> {
         match self.next()? {
             Tok::Open => {
-                let v = self.or()?;
+                let v = self.nested(|p| p.or())?;
                 (self.next()? == Tok::Close).then_some(v)
             }
             Tok::Str(s) => Some(V::Str(s)),
@@ -324,6 +346,24 @@ mod tests {
     fn missing_values_are_falsy() {
         assert!(!shown("missing.value", &values));
         assert!(shown("missing.value != 'x'", &values));
+    }
+
+    #[test]
+    fn deep_or_huge_conditions_show_the_option() {
+        let v = &values;
+        assert!(
+            shown(&format!("{}style.value", "!".repeat(1000)), v),
+            "too deep"
+        );
+        assert!(shown(
+            &format!("{}style.value{}", "(".repeat(1000), ")".repeat(1000)),
+            v
+        ));
+        assert!(shown(&"(".repeat(200_000), v), "too long");
+        assert!(
+            !shown(&format!("{}style.value", "!".repeat(3)), v),
+            "shallow still read"
+        );
     }
 
     #[test]

@@ -197,7 +197,7 @@ Starring the repository and reporting wallpapers that play wrong help too.
 
 Wallpapr builds on the work of others. Parts of its scene readers, particle simulator, shader translation and COSMIC support come from [kabe](https://github.com/KawaseDev/kabe), [anima](https://github.com/AkerimC/anima) and [wallpaper-hub](https://github.com/Sunrise-Valley/wallpaper-hub), all MIT licensed, and years of public work in [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) showed how scenes behave. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the details and licenses.
 
-The icon is an original oil painting, and so are the three scenes that come with Wallpapr (Night road, Sunset sail and Aurora lake, also in the screenshot). The car scene in the screenshot and the clip is [Nissan GTR35](https://steamcommunity.com/sharedfiles/filedetails/?id=2055397595) by porok, from the Steam Workshop.
+The icon is an original painting, and so are the three scenes that come with Wallpapr (Night road, Sunset sail and Aurora lake, also in the screenshot), made for Wallpapr. The car scene in the screenshot and the clip is [Nissan GTR35](https://steamcommunity.com/sharedfiles/filedetails/?id=2055397595) by porok, from the Steam Workshop.
 
 ## License
 

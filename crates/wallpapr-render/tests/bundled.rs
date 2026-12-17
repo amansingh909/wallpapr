@@ -148,3 +148,83 @@ fn shared_shaders_are_identical() {
         seen.contains_key("wallpapr_image.frag") && seen.contains_key("wallpapr_particle.vert")
     );
 }
+
+/// One freshly loaded frame at `time`.
+fn one_frame(gl: &HeadlessGl, dir: &Path, time: f64) -> image::RgbaImage {
+    let project = Project::load(dir).unwrap();
+    let vfs = Vfs::new(&project, None).unwrap();
+    let mut scene = SceneRenderer::load(gl.gl(), &project, &vfs, &LoadOptions::default()).unwrap();
+    let target = Canvas::new(gl.gl(), 960, 540, false).unwrap();
+    let f = Frame {
+        width: 960,
+        height: 540,
+        time,
+        delta: 1.0 / 30.0,
+        frame: 0,
+        mouse: [480.0, 270.0],
+    };
+    scene.render(gl.gl(), &f, Some(target.fbo)).unwrap();
+    let img = gl.read_rgba(Some(target.fbo), 960, 540);
+    scene.destroy(gl.gl());
+    target.destroy(gl.gl());
+    img
+}
+
+#[test]
+fn scenes_loop_across_the_hourly_restart() {
+    // Wallpapr restarts animation time every hour; the step from the last
+    // frame of the hour to time 0 must look like any other frame step.
+    let gl = require!(context());
+    for (name, _) in SCENES {
+        let dir = scenes().join(name);
+        let step = changed_pixels(
+            &one_frame(&gl, &dir, 0.0),
+            &one_frame(&gl, &dir, 1.0 / 30.0),
+        );
+        let wrap = changed_pixels(
+            &one_frame(&gl, &dir, 3600.0 - 1.0 / 30.0),
+            &one_frame(&gl, &dir, 0.0),
+        );
+        assert!(
+            wrap <= (step * 3).max(300),
+            "{name} jumps at the hour: {wrap} pixels (a frame step: {step})"
+        );
+    }
+}
+
+#[test]
+fn bundled_textures_clamp_at_their_edges() {
+    for (name, _) in SCENES {
+        let dir = scenes().join(name).join("materials");
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            if e.path().extension().is_some_and(|x| x == "tex") {
+                let b = std::fs::read(e.path()).unwrap();
+                let flags = u32::from_le_bytes(b[22..26].try_into().unwrap());
+                assert!(
+                    flags & 2 != 0,
+                    "{} repeats at its edges",
+                    e.path().display()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn shaders_hold_no_painting_internals() {
+    for (name, _) in SCENES {
+        for e in std::fs::read_dir(scenes().join(name).join("shaders"))
+            .unwrap()
+            .flatten()
+        {
+            let text = std::fs::read_to_string(e.path()).unwrap().to_lowercase();
+            for word in ["2048", "1152", "square"] {
+                assert!(
+                    !text.contains(word),
+                    "{} mentions {word}",
+                    e.path().display()
+                );
+            }
+        }
+    }
+}

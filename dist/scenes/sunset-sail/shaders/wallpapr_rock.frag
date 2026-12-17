@@ -1,5 +1,6 @@
 // Wallpapr, Sunset sail: the boat rocking gently around its waterline and
-// rising a little with the swell, every 6.5 seconds.
+// rising a little with the swell, every 6 seconds (a whole number of times
+// an hour, so Wallpapr's hourly time restart does not show).
 uniform sampler2D g_Texture0;
 uniform float g_Time;
 
@@ -8,7 +9,7 @@ varying vec2 v_TexCoord;
 void main() {
     vec2 size = vec2(278.0, 290.0);
     vec2 pivot = vec2(0.5, 0.883) * size;
-    float phase = g_Time * 6.2831853 / 6.5;
+    float phase = g_Time * 6.2831853 / 6.0;
     float angle = 0.03 * sin(phase);
     float lift = 1.5 * sin(phase + 1.2);
     // Where this pixel comes from in the still boat: turned back and lowered.

@@ -287,7 +287,11 @@ pub fn scan_light(folders: &[PathBuf]) -> Vec<LibraryEntry> {
 
 fn scan_with(folders: &[PathBuf], details: bool) -> Vec<LibraryEntry> {
     let mut out: Vec<LibraryEntry> = Vec::new();
+    // Scenes that come with Wallpapr, by folder name: a copy installed for
+    // this person hides the one installed for everyone.
+    let mut bundled: std::collections::HashSet<std::ffi::OsString> = Default::default();
     for folder in folders {
+        let scenes_folder = folder.ends_with("wallpapr/scenes");
         if folder.join("project.json").is_file() {
             out.push(entry(folder, details));
         }
@@ -301,6 +305,12 @@ fn scan_with(folders: &[PathBuf], details: bool) -> Vec<LibraryEntry> {
             .collect();
         subs.sort();
         for s in subs {
+            if scenes_folder
+                && let Some(name) = s.file_name()
+                && !bundled.insert(name.to_os_string())
+            {
+                continue;
+            }
             if !out.iter().any(|e| e.path == s) {
                 out.push(entry(&s, details));
             }

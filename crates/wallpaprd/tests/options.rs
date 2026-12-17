@@ -297,3 +297,35 @@ fn light_scan_lists_the_same_wallpapers_without_options() {
         !full[0].options.is_empty() && light[0].options.is_empty() && light[0].effects.is_empty()
     );
 }
+
+#[test]
+fn a_scene_installed_twice_is_listed_once() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home-share");
+    let system = root.path().join("usr-share");
+    for base in [&home, &system] {
+        write(
+            &base.join("wallpapr/scenes/night-road/project.json"),
+            r#"{"title":"Night road","type":"scene","file":"scene.json"}"#,
+        );
+        write(
+            &base.join("wallpapr/scenes/night-road/scene.json"),
+            r#"{"objects":[]}"#,
+        );
+    }
+    let folders =
+        wallpaprd::library::library_folders(&[], &home, std::slice::from_ref(&system), &[]);
+    let entries = scan(&folders);
+    let found: Vec<_> = entries
+        .iter()
+        .filter(|e| e.name == "night-road")
+        .map(|e| e.path.clone())
+        .collect();
+    assert_eq!(
+        found,
+        vec![home.join("wallpapr/scenes/night-road")],
+        "the person's own copy wins"
+    );
+    let light = wallpaprd::library::scan_light(&folders);
+    assert_eq!(light.iter().filter(|e| e.name == "night-road").count(), 1);
+}

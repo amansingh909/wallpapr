@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use wallpapr_formats::reads::{SceneReads, read_scene_file, scene_reads};
+use wallpapr_formats::reads::{SceneReads, wallpaper_reads};
 use wallpapr_formats::{Project, PropertyType, UserPropValue, UserProperties, WallpaperKind};
 use wallpapr_ipc::{LibraryEntry, OptionChoice, OptionInfo, OptionKind};
 
@@ -139,13 +139,10 @@ pub fn option_infos(props: &UserProperties, reads: &SceneReads) -> Vec<OptionInf
     out
 }
 
-/// What a scene reads; nothing when its scene file cannot be read.
+/// What a wallpaper reads; nothing when its scene file cannot be read.
 fn reads_of(p: &Project) -> SceneReads {
-    let parsed = read_scene_file(p)
-        .map_err(|e| e.to_string())
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).map_err(|e| e.to_string()));
-    match parsed {
-        Ok(scene) => scene_reads(&scene),
+    match wallpaper_reads(p) {
+        Ok(reads) => reads,
         Err(e) => {
             tracing::debug!("{}: options not listed: {e}", p.dir.display());
             SceneReads::default()
@@ -153,7 +150,8 @@ fn reads_of(p: &Project) -> SceneReads {
     }
 }
 
-fn entry(dir: &Path) -> LibraryEntry {
+/// One wallpaper's entry; `details` also reads its options and effects.
+fn entry(dir: &Path, details: bool) -> LibraryEntry {
     let name = dir
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -179,7 +177,7 @@ fn entry(dir: &Path) -> LibraryEntry {
                 }
             };
             let preview = p.preview.as_deref().and_then(|f| inside(dir, f));
-            let (options, effects) = if p.kind == WallpaperKind::Scene {
+            let (options, effects) = if details && p.kind == WallpaperKind::Scene {
                 let reads = reads_of(&p);
                 (option_infos(&p.properties, &reads), reads.effects)
             } else {
@@ -266,12 +264,22 @@ pub fn steam_folders(home: &Path, assets: Option<&Path>) -> Vec<PathBuf> {
 }
 
 /// Every folder with a `project.json`: each library folder itself and its
-/// direct subfolders.
+/// direct subfolders, with their options and effects.
 pub fn scan(folders: &[PathBuf]) -> Vec<LibraryEntry> {
+    scan_with(folders, true)
+}
+
+/// Like [`scan`] without reading options and effects: for finding a
+/// wallpaper, not for listing it.
+pub fn scan_light(folders: &[PathBuf]) -> Vec<LibraryEntry> {
+    scan_with(folders, false)
+}
+
+fn scan_with(folders: &[PathBuf], details: bool) -> Vec<LibraryEntry> {
     let mut out: Vec<LibraryEntry> = Vec::new();
     for folder in folders {
         if folder.join("project.json").is_file() {
-            out.push(entry(folder));
+            out.push(entry(folder, details));
         }
         let Ok(dir) = std::fs::read_dir(folder) else {
             continue;
@@ -284,7 +292,7 @@ pub fn scan(folders: &[PathBuf]) -> Vec<LibraryEntry> {
         subs.sort();
         for s in subs {
             if !out.iter().any(|e| e.path == s) {
-                out.push(entry(&s));
+                out.push(entry(&s, details));
             }
         }
     }
@@ -312,7 +320,7 @@ pub fn resolve(query: &str, entries: &[LibraryEntry]) -> Result<PathBuf, String>
         if !as_path.join("project.json").is_file() {
             return Err(format!("{q} is not a wallpaper folder (no project.json)"));
         }
-        return playable(&entry(as_path));
+        return playable(&entry(as_path, false));
     }
     let lower = q.to_lowercase();
     let exact: Vec<&LibraryEntry> = entries

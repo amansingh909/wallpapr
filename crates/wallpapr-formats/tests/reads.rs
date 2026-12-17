@@ -145,3 +145,81 @@ fn real_scenes_read_what_they_draw() {
     let r = scene_reads(&serde_json::from_slice(&read_scene_file(&gtr).unwrap()).unwrap());
     assert_eq!(r.effects, ["Smoke cloud", "Rain refractive", "Magic pulse"]);
 }
+
+#[test]
+fn options_bound_in_materials_and_models_count() {
+    use wallpapr_formats::reads::wallpaper_reads;
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    std::fs::write(
+        d.join("project.json"),
+        r#"{"title":"T","type":"scene","file":"scene.json"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("scene.json"),
+        r#"{"objects":[{"id":1,"name":"Flag","image":"models/flag.json"}]}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(d.join("materials")).unwrap();
+    std::fs::create_dir_all(d.join("models")).unwrap();
+    std::fs::write(
+        d.join("materials/flag.json"),
+        r#"{"passes":[{"shader":"x","usershadervalues":{"flagcolor1":"g_Color1"}}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("models/flag.json"),
+        r#"{"material":"materials/flag.json","puppet":{"user":"wave","value":1}}"#,
+    )
+    .unwrap();
+    let r = wallpaper_reads(&Project::load(d).unwrap()).unwrap();
+    assert!(
+        r.keys.contains("flagcolor1") && r.keys.contains("wave"),
+        "{:?}",
+        r.keys
+    );
+}
+
+#[test]
+fn options_bound_in_packed_materials_count() {
+    use wallpapr_formats::reads::wallpaper_reads;
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    std::fs::write(
+        d.join("project.json"),
+        r#"{"title":"T","type":"scene","file":"scene.json"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("scene.pkg"),
+        build_pkg(&[
+            ("scene.json", br#"{"objects":[]}"#.to_vec(), None),
+            (
+                "materials/m.json",
+                br#"{"passes":[{"usershadervalues":{"tint":"g_Tint"}}]}"#.to_vec(),
+                None,
+            ),
+            ("materials/m.tex", vec![0u8; 64], Some(1 << 30)),
+        ]),
+    )
+    .unwrap();
+    let r = wallpaper_reads(&Project::load(d).unwrap()).unwrap();
+    assert!(r.keys.contains("tint"), "{:?}", r.keys);
+}
+
+#[test]
+fn real_material_bound_options_are_read() {
+    use wallpapr_formats::reads::wallpaper_reads;
+    use wallpapr_testdata::{require, wallpaper};
+    let neon = Project::load(&require!(wallpaper("neon_sunset"))).unwrap();
+    let r = wallpaper_reads(&neon).unwrap();
+    assert!(
+        r.keys.len() >= 5,
+        "Neon Sunset reads its options in materials: {:?}",
+        r.keys
+    );
+    let flag = Project::load(&require!(wallpaper("eagleflag"))).unwrap();
+    let r = wallpaper_reads(&flag).unwrap();
+    assert!(r.keys.contains("flagcolor1"), "{:?}", r.keys);
+}

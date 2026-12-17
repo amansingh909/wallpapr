@@ -244,3 +244,52 @@ fn real_fuji_scene_shows_its_drawn_options() {
         assert!(!shown.contains(&hidden), "{hidden} in {shown:?}");
     }
 }
+
+#[test]
+fn material_bound_options_are_shown() {
+    let neon = require!(wallpaper("neon_sunset"));
+    let flag = require!(wallpaper("eagleflag"));
+    let lib = tempfile::tempdir().unwrap();
+    for (name, src) in [("neon", &neon), ("flag", &flag)] {
+        std::os::unix::fs::symlink(src, lib.path().join(name)).unwrap();
+    }
+    let entries = scan(&[lib.path().to_path_buf()]);
+    let shown = |n: &str| -> Vec<String> {
+        let e = entries.iter().find(|e| e.name == n).unwrap();
+        e.options
+            .iter()
+            .filter(|i| i.shown)
+            .map(|i| i.key.clone())
+            .collect()
+    };
+    assert!(shown("neon").len() >= 5, "{:?}", shown("neon"));
+    assert!(
+        shown("flag").contains(&"flagcolor1".to_string()),
+        "{:?}",
+        shown("flag")
+    );
+}
+
+#[test]
+fn light_scan_lists_the_same_wallpapers_without_options() {
+    let lib = tempfile::tempdir().unwrap();
+    let dir = lib.path().join("w");
+    write(
+        &dir.join("project.json"),
+        r#"{"title":"W","type":"scene","file":"scene.json","general":{"properties":{
+            "snow":{"type":"bool","text":"Snow","value":true}}}}"#,
+    );
+    write(
+        &dir.join("scene.json"),
+        r#"{"objects":[{"id":1,"particle":"p/snow.json","visible":{"user":"snow","value":true}}]}"#,
+    );
+    let full = scan(&[lib.path().to_path_buf()]);
+    let light = wallpaprd::library::scan_light(&[lib.path().to_path_buf()]);
+    assert_eq!(
+        full.iter().map(|e| &e.path).collect::<Vec<_>>(),
+        light.iter().map(|e| &e.path).collect::<Vec<_>>()
+    );
+    assert!(
+        !full[0].options.is_empty() && light[0].options.is_empty() && light[0].effects.is_empty()
+    );
+}

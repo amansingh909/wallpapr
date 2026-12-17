@@ -10,7 +10,7 @@ use wallpapr_wayland::{Desktop, DesktopEvent};
 
 use crate::config::{load as load_config, resolve_assets};
 use crate::instances::Instances;
-use crate::library::{library_folders, resolve, scan, steam_folders};
+use crate::library::{library_folders, resolve, scan, scan_light, steam_folders};
 use crate::policy::{Coverage, Decision, Profile, ScreenFacts, decide, profile};
 use crate::power::{PowerState, read_power};
 use crate::rules::{
@@ -481,7 +481,7 @@ impl Service {
         &self,
         wallpaper: &Path,
     ) -> Result<std::collections::HashMap<String, wallpapr_formats::PropertyDef>, String> {
-        let entries = scan(&self.library_folders());
+        let entries = scan_light(&self.library_folders());
         if !entries.iter().any(|e| e.path == wallpaper) {
             return Err(format!("{} is not in your library", wallpaper.display()));
         }
@@ -629,7 +629,7 @@ impl Service {
                 if let Err(e) = self.check_screen(&screen) {
                     return Reply::err(e);
                 }
-                let entries = scan(&self.library_folders());
+                let entries = scan_light(&self.library_folders());
                 let path = match resolve(&wallpaper, &entries) {
                     Ok(p) => p,
                     Err(e) => return Reply::err(e),

@@ -6,13 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// One wallpaper's own particle speed and size; `None` uses the defaults.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct WallpaperOptions {
-    pub particle_speed: Option<f32>,
-    pub particle_size: Option<f32>,
-}
+pub use wallpapr_ipc::WallpaperValues;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,7 +19,7 @@ pub struct State {
     pub default: Option<PathBuf>,
     pub paused: bool,
     /// Per-wallpaper options, by wallpaper folder.
-    pub options: BTreeMap<PathBuf, WallpaperOptions>,
+    pub options: BTreeMap<PathBuf, WallpaperValues>,
 }
 
 impl State {

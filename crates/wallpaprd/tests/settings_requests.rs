@@ -7,7 +7,7 @@ use wallpapr_render::LoadOptions;
 use wallpaprd::policy::Profile;
 use wallpaprd::rules::{load_options_for, running_views, store_settings, unit_text};
 use wallpaprd::schedule::{ScreenView, group};
-use wallpaprd::state::{State, WallpaperOptions};
+use wallpaprd::state::{State, WallpaperValues};
 
 #[test]
 fn set_settings_rejects_unknown() {
@@ -60,15 +60,17 @@ fn options_override_defaults() {
             particle_size: 0.6,
         }
     );
-    let own = WallpaperOptions {
+    let own = WallpaperValues {
         particle_speed: Some(1.5),
         particle_size: None,
+        ..Default::default()
     };
     let o = load_options_for(&s, &profile, Some(&own));
     assert_eq!((o.particle_speed, o.particle_size), (1.5, 0.6));
-    let wild = WallpaperOptions {
+    let wild = WallpaperValues {
         particle_speed: Some(f32::NAN),
         particle_size: Some(99.0),
+        ..Default::default()
     };
     let o = load_options_for(&s, &profile, Some(&wild));
     assert_eq!((o.particle_speed, o.particle_size), (0.2, 4.0));
@@ -100,9 +102,10 @@ fn state_keeps_options() {
     let mut s = State::default();
     s.options.insert(
         PathBuf::from("/w/gtr"),
-        WallpaperOptions {
+        WallpaperValues {
             particle_speed: Some(0.2),
             particle_size: None,
+            ..Default::default()
         },
     );
     s.save(&path).unwrap();
@@ -141,18 +144,19 @@ fn list_has_previews_and_screens() {
     ];
     wallpaprd::rules::mark_screens(&mut entries, &showing);
     assert_eq!(entries[0].screens, vec!["HDMI-A-2".to_string()]);
-    assert_eq!(entries[0].particle_speed, None);
+    assert_eq!(entries[0].own.particle_speed, None);
     let mut options = std::collections::BTreeMap::new();
     options.insert(
         d.clone(),
-        WallpaperOptions {
+        WallpaperValues {
             particle_speed: Some(0.2),
             particle_size: None,
+            ..Default::default()
         },
     );
     wallpaprd::rules::mark_options(&mut entries, &options);
-    assert_eq!(entries[0].particle_speed, Some(0.2));
-    assert_eq!(entries[0].particle_size, None);
+    assert_eq!(entries[0].own.particle_speed, Some(0.2));
+    assert_eq!(entries[0].own.particle_size, None);
 }
 
 #[test]

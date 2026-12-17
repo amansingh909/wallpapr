@@ -1,6 +1,7 @@
 //! Messages between `wallpaprd` and its clients over a Unix socket: one
 //! JSON request line and one JSON reply line per connection.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -57,12 +58,119 @@ pub enum Request {
     SetSettings {
         settings: Settings,
     },
-    /// One wallpaper's particle speed and size; `None` uses the defaults.
+    /// One wallpaper's own values: particle speed and size, effect sizes
+    /// and options. The complete set, not a change to the saved one.
     SetOptions {
         wallpaper: PathBuf,
-        particle_speed: Option<f32>,
-        particle_size: Option<f32>,
+        values: WallpaperValues,
     },
+    /// Saves a preset, replacing one with the same name.
+    SavePreset {
+        wallpaper: PathBuf,
+        preset: Preset,
+    },
+    DeletePreset {
+        wallpaper: PathBuf,
+        name: String,
+    },
+    /// Renames a preset; refused when another preset has the new name.
+    RenamePreset {
+        wallpaper: PathBuf,
+        from: String,
+        to: String,
+    },
+}
+
+/// One wallpaper's own values. `None`, a missing effect or a missing option
+/// means the default: the settings' particle speed and size, an effect at
+/// its scene size, an option at its creator's value.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WallpaperValues {
+    pub particle_speed: Option<f32>,
+    pub particle_size: Option<f32>,
+    /// Each particle effect's size by its name, times `particle_size`.
+    pub effect_sizes: BTreeMap<String, f32>,
+    /// Options that differ from the creator's values.
+    pub options: BTreeMap<String, serde_json::Value>,
+}
+
+impl WallpaperValues {
+    /// Clamps particle speed to 0.05..=4 and the sizes to 0.1..=4; drops
+    /// values that are not numbers and effect sizes of 1 (the default).
+    pub fn clean_particles(mut self) -> WallpaperValues {
+        let f =
+            |v: Option<f32>, lo: f32, hi: f32| v.filter(|x| x.is_finite()).map(|x| x.clamp(lo, hi));
+        self.particle_speed = f(self.particle_speed, 0.05, 4.0);
+        self.particle_size = f(self.particle_size, 0.1, 4.0);
+        self.effect_sizes = std::mem::take(&mut self.effect_sizes)
+            .into_iter()
+            .filter_map(|(k, v)| f(Some(v), 0.1, 4.0).map(|v| (k, v)))
+            .filter(|(_, v)| *v != 1.0)
+            .collect();
+        self
+    }
+
+    /// Nothing differs from the defaults.
+    pub fn is_default(&self) -> bool {
+        *self == WallpaperValues::default()
+    }
+}
+
+/// A named set of a wallpaper's values.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Preset {
+    pub name: String,
+    #[serde(default)]
+    pub values: WallpaperValues,
+}
+
+/// The control a wallpaper option gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OptionKind {
+    Switch,
+    Slider,
+    Color,
+    Choice,
+    TextEntry,
+    /// Text the creator wrote between options.
+    Label,
+    /// A heading for the options after it.
+    Group,
+    /// A kind Wallpapr cannot change yet (files).
+    Unsupported,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionChoice {
+    pub label: String,
+    pub value: String,
+}
+
+/// One of a wallpaper's own options, from its project file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OptionInfo {
+    pub key: String,
+    pub kind: OptionKind,
+    pub label: String,
+    /// The creator's value: a bool, a number, or text (colors are "r g b").
+    pub default: serde_json::Value,
+    #[serde(default)]
+    pub min: Option<f32>,
+    #[serde(default)]
+    pub max: Option<f32>,
+    #[serde(default)]
+    pub step: Option<f32>,
+    #[serde(default)]
+    pub choices: Vec<OptionChoice>,
+    /// When it shows, as the creator wrote it (a small script expression).
+    #[serde(default)]
+    pub condition: Option<String>,
+    /// Something Wallpapr draws reads it. Hidden ones are listed so
+    /// conditions can still read their values.
+    #[serde(default)]
+    pub shown: bool,
 }
 
 /// The answer to one request.
@@ -111,6 +219,9 @@ pub struct Status {
     #[serde(default)]
     pub window_info: bool,
     pub config_error: Option<String>,
+    /// The presets file could not be read and was set aside.
+    #[serde(default)]
+    pub presets_error: Option<String>,
     pub screens: Vec<ScreenStatus>,
 }
 
@@ -143,11 +254,17 @@ pub struct LibraryEntry {
     /// Screens showing it now.
     #[serde(default)]
     pub screens: Vec<String>,
-    /// Its own particle speed and size; `None` uses the settings' defaults.
+    /// Its own saved values.
     #[serde(default)]
-    pub particle_speed: Option<f32>,
+    pub own: WallpaperValues,
+    /// Its own options, in the creator's order.
     #[serde(default)]
-    pub particle_size: Option<f32>,
+    pub options: Vec<OptionInfo>,
+    /// Its particle effects by name, each once.
+    #[serde(default)]
+    pub effects: Vec<String>,
+    #[serde(default)]
+    pub presets: Vec<Preset>,
 }
 
 /// What happens to a screen when a rule applies.
@@ -350,6 +467,75 @@ pub fn parse_request(line: &str) -> Result<Request, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn particle_values_are_clamped_and_cleaned() {
+        let v = WallpaperValues {
+            particle_speed: Some(f32::NAN),
+            particle_size: Some(9.0),
+            effect_sizes: [
+                ("Rain".to_string(), 0.0),
+                ("Smoke".to_string(), 1.0),
+                ("Pulse".to_string(), f32::INFINITY),
+            ]
+            .into(),
+            options: Default::default(),
+        }
+        .clean_particles();
+        assert_eq!(v.particle_speed, None);
+        assert_eq!(v.particle_size, Some(4.0));
+        assert_eq!(v.effect_sizes, [("Rain".to_string(), 0.1)].into());
+        assert!(!v.is_default());
+        assert!(WallpaperValues::default().is_default());
+    }
+
+    #[test]
+    fn old_state_options_still_read() {
+        let v: WallpaperValues = serde_json::from_str(r#"{"particle_speed":0.2}"#).unwrap();
+        assert_eq!(v.particle_speed, Some(0.2));
+        assert!(v.effect_sizes.is_empty() && v.options.is_empty());
+    }
+
+    #[test]
+    fn preset_requests_round_trip() {
+        for r in [
+            Request::SavePreset {
+                wallpaper: "/w".into(),
+                preset: Preset {
+                    name: "Night".into(),
+                    values: WallpaperValues::default(),
+                },
+            },
+            Request::RenamePreset {
+                wallpaper: "/w".into(),
+                from: "Night".into(),
+                to: "Late".into(),
+            },
+            Request::DeletePreset {
+                wallpaper: "/w".into(),
+                name: "Late".into(),
+            },
+            Request::SetOptions {
+                wallpaper: "/w".into(),
+                values: WallpaperValues {
+                    options: [("snow".to_string(), serde_json::json!(false))].into(),
+                    ..Default::default()
+                },
+            },
+        ] {
+            let back: Request = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+            assert_eq!(back, r);
+        }
+    }
+
+    #[test]
+    fn library_entries_from_older_services_still_read() {
+        let e: LibraryEntry = serde_json::from_str(
+            r#"{"path":"/w","name":"w","title":"W","kind":"scene","playable":true,"reason":null}"#,
+        )
+        .unwrap();
+        assert!(e.own.is_default() && e.options.is_empty() && e.presets.is_empty());
+    }
 
     #[test]
     fn settings_validate_like_the_file() {

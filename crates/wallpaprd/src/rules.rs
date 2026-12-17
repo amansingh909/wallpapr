@@ -9,7 +9,7 @@ use wallpapr_render::LoadOptions;
 
 use crate::policy::Profile;
 use crate::schedule::ScreenView;
-use crate::state::WallpaperOptions;
+use crate::state::WallpaperValues;
 
 /// The load options for one wallpaper: its own particle speed and size
 /// over the settings' defaults, clamped like the settings, and the
@@ -17,9 +17,9 @@ use crate::state::WallpaperOptions;
 pub fn load_options_for(
     s: &Settings,
     profile: &Profile,
-    own: Option<&WallpaperOptions>,
+    own: Option<&WallpaperValues>,
 ) -> LoadOptions {
-    let own = clean_options(own.copied().unwrap_or_default());
+    let own = own.cloned().unwrap_or_default().clean_particles();
     LoadOptions {
         max_particles: profile.max_particles,
         particle_speed: own.particle_speed.unwrap_or(s.particle_speed),
@@ -133,16 +133,6 @@ pub fn mark_screens(
     }
 }
 
-/// Clamps a wallpaper's own values like the settings; a value that is not
-/// a number is dropped (the default applies).
-pub fn clean_options(o: WallpaperOptions) -> WallpaperOptions {
-    let f = |v: Option<f32>, lo: f32, hi: f32| v.filter(|x| x.is_finite()).map(|x| x.clamp(lo, hi));
-    WallpaperOptions {
-        particle_speed: f(o.particle_speed, 0.05, 4.0),
-        particle_size: f(o.particle_size, 0.1, 4.0),
-    }
-}
-
 /// The screens to treat as stopped. A screen whose rules say stop stops at
 /// once; a stopped screen whose rules say run again restarts only after
 /// they have said so for `delay` (a placeholder's first overlap reports
@@ -168,16 +158,14 @@ pub fn settle_stopped(
     out
 }
 
-/// Fills each library entry's own particle speed and size from the saved
-/// per-wallpaper options.
+/// Fills each library entry's own values from the saved per-wallpaper
+/// values.
 pub fn mark_options(
     entries: &mut [wallpapr_ipc::LibraryEntry],
-    options: &std::collections::BTreeMap<std::path::PathBuf, WallpaperOptions>,
+    options: &std::collections::BTreeMap<std::path::PathBuf, WallpaperValues>,
 ) {
     for e in entries {
-        let o = options.get(&e.path).copied().unwrap_or_default();
-        e.particle_speed = o.particle_speed;
-        e.particle_size = o.particle_size;
+        e.own = options.get(&e.path).cloned().unwrap_or_default();
     }
 }
 

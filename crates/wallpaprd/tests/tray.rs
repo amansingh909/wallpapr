@@ -26,6 +26,7 @@ fn status(paused: bool, screens: Vec<ScreenStatus>) -> Status {
         cover_pause_available: true,
         window_info: true,
         config_error: None,
+        presets_error: None,
         screens,
     }
 }

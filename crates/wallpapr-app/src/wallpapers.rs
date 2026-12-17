@@ -488,7 +488,7 @@ fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
         b.set_group(Some(&all));
         inner.targets.append(&b);
     }
-    inner.own.set((e.particle_speed, e.particle_size));
+    inner.own.set((e.own.particle_speed, e.own.particle_size));
     set_scales(inner);
 }
 
@@ -535,13 +535,24 @@ fn apply_clicked(weak: Weak<Inner>) {
     };
     let screen = target(&inner);
     let (particle_speed, particle_size) = inner.own.get();
+    // Values the panel cannot edit yet are sent back as saved.
+    let saved = inner
+        .entries
+        .borrow()
+        .iter()
+        .find(|e| e.path == wallpaper)
+        .map(|e| e.own.clone())
+        .unwrap_or_default();
     inner.apply.set_sensitive(false);
     drop(inner);
     glib::spawn_future_local(async move {
         let options = ask(Request::SetOptions {
             wallpaper: wallpaper.clone(),
-            particle_speed,
-            particle_size,
+            values: wallpapr_ipc::WallpaperValues {
+                particle_speed,
+                particle_size,
+                ..saved
+            },
         })
         .await;
         let result = match options {
@@ -592,8 +603,10 @@ mod tests {
             reason: None,
             preview: None,
             screens: Vec::new(),
-            particle_speed: None,
-            particle_size: None,
+            own: Default::default(),
+            options: Vec::new(),
+            effects: Vec::new(),
+            presets: Vec::new(),
         }
     }
 

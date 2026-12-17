@@ -24,8 +24,10 @@ fn a_closed_pipe_ends_output_quietly() {
                 reason: None,
                 preview: None,
                 screens: Vec::new(),
-                particle_speed: None,
-                particle_size: None,
+                own: Default::default(),
+                options: Vec::new(),
+                effects: Vec::new(),
+                presets: Vec::new(),
             })
             .collect();
         let reply = serde_json::to_string(&Reply::with("list", &entries)).unwrap();

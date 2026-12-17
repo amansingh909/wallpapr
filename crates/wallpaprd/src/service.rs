@@ -14,7 +14,7 @@ use crate::library::{library_folders, resolve, scan, steam_folders};
 use crate::policy::{Coverage, Decision, Profile, ScreenFacts, decide, profile};
 use crate::power::{PowerState, read_power};
 use crate::rules::{
-    clean_options, load_options_for, mark_options, mark_screens, running_views, set_start_at_login,
+    load_options_for, mark_options, mark_screens, running_views, set_start_at_login,
     settle_stopped, store_settings,
 };
 
@@ -530,6 +530,7 @@ impl Service {
             cover_pause_available: self.desktop.has_overlap_notify(),
             window_info: self.desktop.has_window_info(),
             config_error: self.config_error.clone(),
+            presets_error: None,
             screens,
         }
     }
@@ -554,11 +555,10 @@ impl Service {
             }
             Request::Settings => Reply::with("settings", &self.config),
             Request::SetSettings { settings } => self.set_settings(settings),
-            Request::SetOptions {
-                wallpaper,
-                particle_speed,
-                particle_size,
-            } => self.set_options(wallpaper, particle_speed, particle_size),
+            Request::SetOptions { wallpaper, values } => self.set_options(wallpaper, values),
+            Request::SavePreset { .. }
+            | Request::DeletePreset { .. }
+            | Request::RenamePreset { .. } => Reply::err("presets are not supported yet"),
             Request::Set { wallpaper, screen } => {
                 if let Err(e) = self.check_screen(&screen) {
                     return Reply::err(e);
@@ -680,23 +680,14 @@ impl Service {
         }
     }
 
-    /// Saves one wallpaper's particle speed and size (`None` for the
-    /// defaults) and reloads its renders.
-    fn set_options(
-        &mut self,
-        wallpaper: PathBuf,
-        particle_speed: Option<f32>,
-        particle_size: Option<f32>,
-    ) -> Reply {
+    /// Saves one wallpaper's own values and reloads its renders.
+    fn set_options(&mut self, wallpaper: PathBuf, values: crate::state::WallpaperValues) -> Reply {
         let entries = scan(&self.library_folders());
         if !entries.iter().any(|e| e.path == wallpaper) {
             return Reply::err(format!("{} is not in your library", wallpaper.display()));
         }
-        let o = clean_options(crate::state::WallpaperOptions {
-            particle_speed,
-            particle_size,
-        });
-        if o == crate::state::WallpaperOptions::default() {
+        let o = values.clean_particles();
+        if o.is_default() {
             self.state.options.remove(&wallpaper);
         } else {
             self.state.options.insert(wallpaper, o);

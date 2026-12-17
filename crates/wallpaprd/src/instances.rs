@@ -77,7 +77,7 @@ impl Instances {
             clock: Clock::default(),
             size: (1, 1),
             screens: Vec::new(),
-            opts: *opts,
+            opts: opts.clone(),
             last_draw: None,
             frame: 0,
             recent: VecDeque::new(),

@@ -24,6 +24,8 @@ pub fn load_options_for(
         max_particles: profile.max_particles,
         particle_speed: own.particle_speed.unwrap_or(s.particle_speed),
         particle_size: own.particle_size.unwrap_or(s.particle_size),
+        effect_sizes: own.effect_sizes,
+        options: own.options,
     }
 }
 

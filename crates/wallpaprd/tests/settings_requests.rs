@@ -58,6 +58,7 @@ fn options_override_defaults() {
             max_particles: None,
             particle_speed: 0.2,
             particle_size: 0.6,
+            ..LoadOptions::default()
         }
     );
     let own = WallpaperValues {

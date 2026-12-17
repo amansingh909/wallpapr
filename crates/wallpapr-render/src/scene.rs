@@ -109,7 +109,8 @@ impl SceneRenderer {
             );
         }
         let scene = Scene::parse(&vfs.read(&project.file)?)?;
-        let props = project.properties.clone();
+        let mut props = project.properties.clone();
+        props.apply_preset_json(&opts.options.clone().into_iter().collect());
         let caps = GlCaps::query(gl);
         let mut cache = TextureCache::default();
         let mut diagnostics = Diagnostics::default();
@@ -176,7 +177,12 @@ impl SceneRenderer {
                         match loaded {
                             Ok((mut sys, skipped)) => {
                                 sys.set_world(load_worlds[i]);
-                                sys.set_size_scale(opts.particle_size);
+                                let name = wallpapr_formats::reads::effect_name(
+                                    &obj.name,
+                                    p.particle_path.as_deref(),
+                                );
+                                let own = opts.effect_sizes.get(&name).copied().unwrap_or(1.0);
+                                sys.set_size_scale(opts.particle_size * own);
                                 diagnostics.skipped.extend(skipped);
                                 systems.push((i, sys));
                             }

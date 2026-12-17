@@ -270,3 +270,47 @@ fn particle_speed_scales_time() {
     }
     assert_eq!(LoadOptions::default().particle_speed, 1.0);
 }
+
+fn mean_difference(a: &image::RgbaImage, b: &image::RgbaImage) -> f64 {
+    let total: u64 = a
+        .as_raw()
+        .iter()
+        .zip(b.as_raw())
+        .map(|(x, y)| x.abs_diff(*y) as u64)
+        .sum();
+    total as f64 / a.as_raw().len() as f64
+}
+
+#[test]
+fn options_change_what_is_drawn() {
+    require!(assets());
+    let gl = require!(context());
+    let dir = require!(wallpaper("itachi_fuji"));
+    let (plain, _) = render(&gl, &dir, 480, 270, 12, &LoadOptions::default());
+    let off = LoadOptions {
+        options: [
+            ("snow".to_string(), serde_json::json!(false)),
+            ("leaves".to_string(), serde_json::json!(false)),
+        ]
+        .into(),
+        ..LoadOptions::default()
+    };
+    let (changed, _) = render(&gl, &dir, 480, 270, 12, &off);
+    assert!(mean_difference(&plain, &changed) > 0.0);
+}
+
+#[test]
+fn effect_size_changes_only_its_effect() {
+    require!(assets());
+    let gl = require!(context());
+    let dir = require!(wallpaper("gtr"));
+    let (plain, _) = render(&gl, &dir, 480, 270, 12, &LoadOptions::default());
+    let sized = |name: &str| LoadOptions {
+        effect_sizes: [(name.to_string(), 3.0)].into(),
+        ..LoadOptions::default()
+    };
+    let (bigger, _) = render(&gl, &dir, 480, 270, 12, &sized("Rain refractive"));
+    assert!(mean_difference(&plain, &bigger) > 0.0);
+    let (same, _) = render(&gl, &dir, 480, 270, 12, &sized("No such effect"));
+    assert_eq!(plain.as_raw(), same.as_raw());
+}

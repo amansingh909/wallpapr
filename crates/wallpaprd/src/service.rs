@@ -256,7 +256,7 @@ impl Service {
             .take()
             .expect("instances live until shutdown");
         let errors = instances.apply(self.desktop.gl(), &groups, assets.as_deref(), &|w| {
-            opts.get(w).copied().unwrap_or(fallback)
+            opts.get(w).cloned().unwrap_or_else(|| fallback.clone())
         });
         self.instances = Some(instances);
         let found = assets.is_some();

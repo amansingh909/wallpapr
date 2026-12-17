@@ -100,7 +100,9 @@ fn slider_range(info: &OptionInfo) -> Option<(f64, f64, f64)> {
         .map(f64::from)
         .filter(|s| s.is_finite() && *s > 0.0 && *s <= span)
         .unwrap_or(span / 100.0);
-    Some((lo, hi, tidy(step, 6)))
+    // GTK refuses a zero step, so one that rounds away is no usable range.
+    let step = tidy(step, 6);
+    (step > 0.0).then_some((lo, hi, step))
 }
 
 /// A slider that the mouse wheel never moves (the page scrolls instead).
@@ -307,34 +309,108 @@ impl OptionsBox {
         inner.filling.set(false);
     }
 
-    /// The controls' values: options that differ from the creator's, effect
-    /// sizes other than 1, and particle speed and size only when they differ
-    /// from the settings.
+    /// The controls' values, in the form [`normalize`] gives.
     pub fn values(&self) -> WallpaperValues {
         let inner = &self.inner;
-        let current: BTreeMap<String, Value> = inner
-            .rows
-            .borrow()
-            .iter()
-            .filter_map(|r| Some((r.info.key.clone(), r.value()?)))
-            .collect();
-        let own = |s: &gtk::Scale, default: f32| {
-            let v = tidy(s.value(), 2) as f32;
-            ((v - default).abs() > 0.004).then_some(v)
-        };
-        let (d_speed, d_size) = inner.defaults.get();
-        WallpaperValues {
-            particle_speed: own(&inner.speed, d_speed),
-            particle_size: own(&inner.size, d_size),
+        let raw = WallpaperValues {
+            particle_speed: Some(inner.speed.value() as f32),
+            particle_size: Some(inner.size.value() as f32),
             effect_sizes: inner
                 .effects
                 .borrow()
                 .iter()
-                .filter_map(|(n, s)| own(s, 1.0).map(|v| (n.clone(), v)))
+                .map(|(n, s)| (n.clone(), s.value() as f32))
                 .collect(),
-            options: without_defaults(&inner.infos.borrow(), &current),
-        }
+            options: inner
+                .rows
+                .borrow()
+                .iter()
+                .filter_map(|r| Some((r.info.key.clone(), r.value()?)))
+                .collect(),
+        };
+        let effects: Vec<String> = inner
+            .effects
+            .borrow()
+            .iter()
+            .map(|(n, _)| n.clone())
+            .collect();
+        normalize_with(&inner.infos.borrow(), &effects, inner.defaults.get(), &raw)
     }
+}
+
+/// `values` as the panel holds them for `entry`, so saved values and presets
+/// compare equal to what the controls read back: options only for shown
+/// controls and different from the creator's, sliders on their step, colors
+/// at four decimals, effect sizes only for the scene's effects and other
+/// than 1, particle speed and size only when they differ from the settings'
+/// `defaults`, all at two decimals.
+pub fn normalize(
+    entry: &LibraryEntry,
+    defaults: (f32, f32),
+    values: &WallpaperValues,
+) -> WallpaperValues {
+    normalize_with(&entry.options, &entry.effects, defaults, values)
+}
+
+fn normalize_with(
+    infos: &[OptionInfo],
+    effects: &[String],
+    defaults: (f32, f32),
+    values: &WallpaperValues,
+) -> WallpaperValues {
+    let particle = |v: Option<f32>, default: f32, lo: f32| {
+        let x = tidy(
+            v.filter(|x| x.is_finite())
+                .unwrap_or(default)
+                .clamp(lo, 4.0) as f64,
+            2,
+        ) as f32;
+        ((x - default).abs() > 0.004).then_some(x)
+    };
+    let held: BTreeMap<String, Value> = values
+        .options
+        .iter()
+        .filter_map(|(k, v)| {
+            let info = infos.iter().find(|i| &i.key == k && i.shown)?;
+            Some((k.clone(), option_value(info, v)?))
+        })
+        .collect();
+    WallpaperValues {
+        particle_speed: particle(values.particle_speed, defaults.0, 0.05),
+        particle_size: particle(values.particle_size, defaults.1, 0.1),
+        effect_sizes: values
+            .effect_sizes
+            .iter()
+            .filter(|(n, _)| effects.contains(n))
+            .filter_map(|(n, v)| particle(Some(*v), 1.0, 0.1).map(|v| (n.clone(), v)))
+            .collect(),
+        options: without_defaults(infos, &held),
+    }
+}
+
+/// One option value the way its control holds it; `None` when the control
+/// could not hold it.
+fn option_value(info: &OptionInfo, v: &Value) -> Option<Value> {
+    Some(match info.kind {
+        OptionKind::Switch => json!(v.as_bool()?),
+        OptionKind::Slider => {
+            slider_range(info)?;
+            json!(slider_value(info, v.as_f64().filter(|x| x.is_finite())?))
+        }
+        OptionKind::Color => json!(color_text(parse_color(v.as_str()?))),
+        OptionKind::Choice => {
+            let text = match v {
+                Value::String(s) => s.clone(),
+                Value::Number(n) => n.to_string(),
+                Value::Bool(b) => b.to_string(),
+                _ => return None,
+            };
+            info.choices.iter().any(|c| c.value == text).then_some(())?;
+            json!(text)
+        }
+        OptionKind::TextEntry => json!(v.as_str()?),
+        OptionKind::Label | OptionKind::Group | OptionKind::Unsupported => return None,
+    })
 }
 
 /// A handler that reports a user's edit (not the code filling controls).
@@ -463,6 +539,70 @@ mod tests {
     use super::*;
     use wallpapr_ipc::OptionKind;
 
+    fn entry_with(options: Vec<OptionInfo>, effects: &[&str]) -> LibraryEntry {
+        LibraryEntry {
+            path: "/w".into(),
+            name: "w".into(),
+            title: "W".into(),
+            kind: "scene".into(),
+            playable: true,
+            reason: None,
+            preview: None,
+            screens: Vec::new(),
+            own: WallpaperValues::default(),
+            options,
+            effects: effects.iter().map(|e| e.to_string()).collect(),
+            presets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn normalize_matches_what_the_panel_reads_back() {
+        let snow = info("snow", json!(true));
+        let mut fog = info("fog", json!(0.6));
+        fog.kind = OptionKind::Slider;
+        fog.min = Some(0.0);
+        fog.max = Some(1.0);
+        fog.step = Some(0.1);
+        let mut hidden = info("schemecolor", json!("1 1 1"));
+        hidden.kind = OptionKind::Color;
+        hidden.shown = false;
+        let e = entry_with(vec![snow, fog, hidden], &["Smoke cloud"]);
+        let raw = WallpaperValues {
+            particle_speed: Some(2.0),
+            particle_size: Some(1.0),
+            effect_sizes: [("Smoke cloud".to_string(), 1.0), ("Old".to_string(), 2.0)].into(),
+            options: [
+                ("snow".to_string(), json!(false)),
+                ("rain".to_string(), json!(true)),
+                ("fog".to_string(), json!(0.66)),
+                ("schemecolor".to_string(), json!("0 0 0")),
+            ]
+            .into(),
+        };
+        let n = normalize(&e, (2.0, 1.0), &raw);
+        assert_eq!(n.particle_speed, None, "equal to the settings");
+        assert_eq!(n.particle_size, None);
+        assert!(
+            n.effect_sizes.is_empty(),
+            "1.0 and effects the scene lacks drop"
+        );
+        assert_eq!(
+            n.options,
+            [
+                ("fog".to_string(), json!(0.7)),
+                ("snow".to_string(), json!(false))
+            ]
+            .into(),
+            "gone and hidden options drop, sliders snap"
+        );
+        assert_eq!(
+            normalize(&e, (2.0, 1.0), &n),
+            n,
+            "normalizing twice changes nothing"
+        );
+    }
+
     #[test]
     fn slider_ranges_gtk_can_build() {
         let mut i = info("x", json!(0.0));
@@ -498,6 +638,14 @@ mod tests {
             slider_range(&i),
             Some((5.0, 10.0, 0.05)),
             "a bad step falls back"
+        );
+        i.min = Some(0.0);
+        i.max = Some(1e-7);
+        i.step = None;
+        let r = slider_range(&i);
+        assert!(
+            r.is_none_or(|(_, _, step)| step > 0.0),
+            "a step never rounds to zero: {r:?}"
         );
     }
 

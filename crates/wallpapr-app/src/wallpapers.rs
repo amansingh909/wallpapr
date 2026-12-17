@@ -11,7 +11,7 @@ use wallpapr_ipc::{LibraryEntry, Request, Settings, Status, WallpaperValues};
 
 use crate::draft::{Draft, Outcome};
 use crate::options::OptionsBox;
-use crate::presets::{Actions, Pick, PresetRow, ask_name, confirm, matching, next_name};
+use crate::presets::{Actions, Pick, PresetRow, ask_name, confirm, next_name, pick_for};
 use crate::service::ask;
 use crate::thumbs;
 
@@ -304,6 +304,7 @@ impl WallpapersPage {
                         .show(&e, &WallpaperValues::default(), inner.defaults.get());
                     let values = inner.options.values();
                     inner.draft.borrow_mut().edit(|v| *v = values);
+                    show_pick(&inner);
                 }
             }
         ));
@@ -567,9 +568,11 @@ pub fn on_refresh(dirty: bool, same_wallpaper: bool) -> RefreshAction {
 
 /// Shows which preset the panel's values are.
 fn show_pick(inner: &Inner) {
-    let presets = selected_entry(inner).map(|e| e.presets).unwrap_or_default();
-    let pick = matching(&presets, inner.draft.borrow().current());
-    inner.presets.set(&presets, pick);
+    let Some(e) = selected_entry(inner) else {
+        return;
+    };
+    let pick = pick_for(&e, inner.defaults.get(), inner.draft.borrow().current());
+    inner.presets.set(&e.presets, pick);
 }
 
 fn preset_picked(weak: &Weak<Inner>, pick: Pick) {
@@ -755,7 +758,8 @@ fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
         inner.targets.append(&b);
     }
     inner.options.show(e, &e.own, inner.defaults.get());
-    *inner.draft.borrow_mut() = Draft::new(e.own.clone());
+    // The saved values as the controls hold them, so nothing reads as edited.
+    *inner.draft.borrow_mut() = Draft::new(inner.options.values());
     show_pick(inner);
 }
 

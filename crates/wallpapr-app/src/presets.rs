@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
-use wallpapr_ipc::{Preset, WallpaperValues};
+use wallpapr_ipc::{LibraryEntry, Preset, WallpaperValues};
 
 /// What the preset list shows for the panel's values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,22 @@ pub fn matching(presets: &[Preset], values: &WallpaperValues) -> Pick {
     } else {
         Pick::Custom
     }
+}
+
+/// What the list shows for the panel's `current` values on `entry`, with
+/// each preset read the way the panel would hold it (see
+/// [`crate::options::normalize`]), so a preset whose wallpaper lost an
+/// option, or whose speed now equals the settings, still matches.
+pub fn pick_for(entry: &LibraryEntry, defaults: (f32, f32), current: &WallpaperValues) -> Pick {
+    let held: Vec<Preset> = entry
+        .presets
+        .iter()
+        .map(|p| Preset {
+            name: p.name.clone(),
+            values: crate::options::normalize(entry, defaults, &p.values),
+        })
+        .collect();
+    matching(&held, current)
 }
 
 /// "Preset 1", "Preset 2" ...: the first one no preset uses, letter case
@@ -323,6 +339,69 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(matching(&presets, &other), Pick::Custom);
+    }
+
+    #[test]
+    fn presets_match_after_options_vanish_or_defaults_move() {
+        use wallpapr_ipc::{LibraryEntry, OptionInfo, OptionKind};
+        let snow = OptionInfo {
+            key: "snow".into(),
+            kind: OptionKind::Switch,
+            label: "Snow".into(),
+            default: serde_json::json!(true),
+            min: None,
+            max: None,
+            step: None,
+            choices: Vec::new(),
+            condition: None,
+            shown: true,
+        };
+        let entry = LibraryEntry {
+            path: "/w".into(),
+            name: "w".into(),
+            title: "W".into(),
+            kind: "scene".into(),
+            playable: true,
+            reason: None,
+            preview: None,
+            screens: Vec::new(),
+            own: WallpaperValues::default(),
+            options: vec![snow],
+            effects: Vec::new(),
+            presets: vec![
+                preset(
+                    "Night",
+                    WallpaperValues {
+                        options: [
+                            ("snow".to_string(), serde_json::json!(false)),
+                            ("rain".to_string(), serde_json::json!(true)),
+                        ]
+                        .into(),
+                        ..Default::default()
+                    },
+                ),
+                preset(
+                    "Fast",
+                    WallpaperValues {
+                        particle_speed: Some(2.0),
+                        ..Default::default()
+                    },
+                ),
+            ],
+        };
+        // What the panel reads back after picking "Night": the gone option
+        // "rain" is not there.
+        let night = WallpaperValues {
+            options: [("snow".to_string(), serde_json::json!(false))].into(),
+            ..Default::default()
+        };
+        assert_eq!(pick_for(&entry, (1.0, 1.0), &night), Pick::Preset(0));
+        // The settings' default speed became 2.0, so "Fast" reads back as
+        // nothing changed.
+        assert_eq!(
+            pick_for(&entry, (2.0, 1.0), &WallpaperValues::default()),
+            Pick::Preset(1)
+        );
     }
 
     #[test]

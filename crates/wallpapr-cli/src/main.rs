@@ -22,6 +22,9 @@ fn print_status(s: &Status) {
     if let Some(e) = &s.config_error {
         println!("config error, using defaults: {e}");
     }
+    if let Some(e) = &s.presets_error {
+        println!("presets: {e}");
+    }
     for sc in &s.screens {
         let title = sc.title.as_deref().unwrap_or("-");
         let fps = if sc.fps > 0.0 {

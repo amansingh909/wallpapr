@@ -57,11 +57,17 @@ impl Paths {
     }
 }
 
+/// Where the presets live, under the data folder.
+const PRESETS_FILE: &str = "wallpapr/presets.json";
+
 pub struct Service {
     pub paths: Paths,
     pub config: Settings,
     pub config_error: Option<String>,
     pub state: State,
+    presets: crate::presets::Presets,
+    /// The presets file could not be read; cleared by the next save.
+    presets_error: Option<String>,
     pub desktop: Desktop,
     instances: Option<Instances>,
     power: PowerState,
@@ -98,12 +104,16 @@ impl Service {
         let gpu = desktop.gpu_node().unwrap_or_else(|| "unknown".into());
         tracing::info!("rendering on {gpu}");
         let state = State::load(&paths.state);
+        let (presets, presets_error) =
+            crate::presets::Presets::load(&paths.data_home.join(PRESETS_FILE));
         let power = read_power(&paths.power);
         Ok(Service {
             paths,
             config,
             config_error,
             state,
+            presets,
+            presets_error,
             desktop,
             instances: Some(instances),
             power,
@@ -466,6 +476,42 @@ impl Service {
         result
     }
 
+    /// A wallpaper's option definitions, when it is in the library.
+    fn library_defs(
+        &self,
+        wallpaper: &Path,
+    ) -> Result<std::collections::HashMap<String, wallpapr_formats::PropertyDef>, String> {
+        let entries = scan(&self.library_folders());
+        if !entries.iter().any(|e| e.path == wallpaper) {
+            return Err(format!("{} is not in your library", wallpaper.display()));
+        }
+        wallpapr_formats::Project::load(wallpaper)
+            .map(|p| p.properties.defs)
+            .map_err(|e| format!("{}: {e}", wallpaper.display()))
+    }
+
+    /// Changes the presets and saves them; nothing changes when either
+    /// step fails.
+    fn change_presets(
+        &mut self,
+        change: impl FnOnce(&mut crate::presets::Presets) -> Result<(), String>,
+        done: &str,
+    ) -> Reply {
+        let mut next = self.presets.clone();
+        if let Err(e) = change(&mut next) {
+            return Reply::err(e);
+        }
+        let path = self.paths.data_home.join(PRESETS_FILE);
+        match next.save(&path) {
+            Ok(()) => {
+                self.presets = next;
+                self.presets_error = None;
+                Reply::ok(done)
+            }
+            Err(e) => Reply::err(format!("saving {}: {e}", path.display())),
+        }
+    }
+
     fn save_state(&self) -> Result<(), String> {
         self.state
             .save(&self.paths.state)
@@ -530,7 +576,7 @@ impl Service {
             cover_pause_available: self.desktop.has_overlap_notify(),
             window_info: self.desktop.has_window_info(),
             config_error: self.config_error.clone(),
-            presets_error: None,
+            presets_error: self.presets_error.clone(),
             screens,
         }
     }
@@ -550,15 +596,35 @@ impl Service {
                     })
                     .collect();
                 mark_screens(&mut entries, &showing);
-                mark_options(&mut entries, &self.state.options, &Default::default());
+                mark_options(
+                    &mut entries,
+                    &self.state.options,
+                    &self.presets.by_wallpaper,
+                );
                 Reply::with(format!("{} wallpapers", entries.len()), &entries)
             }
             Request::Settings => Reply::with("settings", &self.config),
             Request::SetSettings { settings } => self.set_settings(settings),
             Request::SetOptions { wallpaper, values } => self.set_options(wallpaper, values),
-            Request::SavePreset { .. }
-            | Request::DeletePreset { .. }
-            | Request::RenamePreset { .. } => Reply::err("presets are not supported yet"),
+            Request::SavePreset { wallpaper, preset } => {
+                let defs = match self.library_defs(&wallpaper) {
+                    Ok(d) => d,
+                    Err(e) => return Reply::err(e),
+                };
+                let preset = wallpapr_ipc::Preset {
+                    name: preset.name,
+                    values: crate::rules::clean_values(&defs, preset.values),
+                };
+                self.change_presets(|p| p.save_preset(&wallpaper, preset), "preset saved")
+            }
+            Request::DeletePreset { wallpaper, name } => {
+                self.change_presets(|p| p.delete(&wallpaper, &name), "preset deleted")
+            }
+            Request::RenamePreset {
+                wallpaper,
+                from,
+                to,
+            } => self.change_presets(|p| p.rename(&wallpaper, &from, &to), "preset renamed"),
             Request::Set { wallpaper, screen } => {
                 if let Err(e) = self.check_screen(&screen) {
                     return Reply::err(e);
@@ -682,13 +748,9 @@ impl Service {
 
     /// Saves one wallpaper's own values and reloads its renders.
     fn set_options(&mut self, wallpaper: PathBuf, values: crate::state::WallpaperValues) -> Reply {
-        let entries = scan(&self.library_folders());
-        if !entries.iter().any(|e| e.path == wallpaper) {
-            return Reply::err(format!("{} is not in your library", wallpaper.display()));
-        }
-        let defs = match wallpapr_formats::Project::load(&wallpaper) {
-            Ok(p) => p.properties.defs,
-            Err(e) => return Reply::err(format!("{}: {e}", wallpaper.display())),
+        let defs = match self.library_defs(&wallpaper) {
+            Ok(d) => d,
+            Err(e) => return Reply::err(e),
         };
         let o = crate::rules::clean_values(&defs, values);
         if o.is_default() {

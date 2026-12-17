@@ -223,3 +223,47 @@ fn real_material_bound_options_are_read() {
     let r = wallpaper_reads(&flag).unwrap();
     assert!(r.keys.contains("flagcolor1"), "{:?}", r.keys);
 }
+
+#[test]
+fn package_index_with_too_many_entries_is_refused() {
+    use wallpapr_formats::pkg::entry_names;
+    // 100 001 empty-named entries: enough bytes to pass the size check.
+    let count: u32 = 100_001;
+    let mut pkg = Vec::new();
+    pkg.extend_from_slice(&8u32.to_le_bytes());
+    pkg.extend_from_slice(b"PKGV0001");
+    pkg.extend_from_slice(&count.to_le_bytes());
+    pkg.resize(pkg.len() + count as usize * 12, 0);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.pkg");
+    std::fs::write(&path, &pkg).unwrap();
+    assert!(entry_names(&path).is_err());
+}
+
+#[test]
+fn several_entries_are_read_in_one_pass() {
+    use wallpapr_formats::pkg::read_entries;
+    let pkg = build_pkg(&[
+        ("scene.json", b"{}".to_vec(), None),
+        ("materials/a.json", b"{\"a\":1}".to_vec(), None),
+        ("materials/a.tex", vec![7u8; 10], None),
+        ("materials/b.json", b"{\"b\":2}".to_vec(), None),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.pkg");
+    std::fs::write(&path, &pkg).unwrap();
+    let got = read_entries(
+        &path,
+        &|name, _| name.starts_with("materials/") && name.ends_with(".json"),
+        10,
+    )
+    .unwrap();
+    let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["materials/a.json", "materials/b.json"]);
+    assert_eq!(got[1].1, b"{\"b\":2}");
+    assert_eq!(
+        read_entries(&path, &|_, _| true, 2).unwrap().len(),
+        2,
+        "at most max"
+    );
+}

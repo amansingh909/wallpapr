@@ -153,6 +153,10 @@ impl PkgArchive {
     }
 }
 
+/// The most entries a package index may list when it is read entry by
+/// entry; a bigger index is refused rather than held in memory.
+const MAX_INDEX: u64 = 100_000;
+
 /// An entry in a package's table: normalized name, offset and size.
 type IndexEntry = (String, u64, u64);
 
@@ -204,7 +208,14 @@ fn read_index(
             format!("{count} entries cannot fit in {len} bytes"),
         ));
     }
-    let mut entries = Vec::with_capacity(count as usize);
+    if count > MAX_INDEX {
+        return Err(FormatError::corrupt(
+            shown,
+            format!("{count} entries is more than {MAX_INDEX}"),
+        ));
+    }
+    // Grown as entries are read, not sized from the count the file claims.
+    let mut entries = Vec::new();
     for _ in 0..count {
         let name_len = u32_at(&mut r, &mut pos)? as usize;
         if name_len > MAX_NAME {
@@ -219,6 +230,39 @@ fn read_index(
         entries.push((name, off, size));
     }
     Ok((pos, entries))
+}
+
+/// The entries `want` picks (by name and size), at most `max`, read with
+/// one pass over the index: names and bytes, in index order.
+pub fn read_entries(
+    path: &Path,
+    want: &dyn Fn(&str, u64) -> bool,
+    max: usize,
+) -> Result<Vec<(String, Vec<u8>)>, FormatError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let shown = path.display().to_string();
+    let io = |e| FormatError::io(&shown, e);
+    let mut f = std::fs::File::open(path).map_err(io)?;
+    let len = f.metadata().map_err(io)?.len();
+    let (base, entries) = read_index(&mut f, len, &shown)?;
+    let mut out = Vec::new();
+    for (name, off, size) in entries {
+        if out.len() >= max {
+            break;
+        }
+        if !want(&name, size) {
+            continue;
+        }
+        let start = base + off;
+        if start.checked_add(size).is_none_or(|end| end > len) {
+            continue;
+        }
+        f.seek(SeekFrom::Start(start)).map_err(io)?;
+        let mut data = vec![0u8; size as usize];
+        f.read_exact(&mut data).map_err(io)?;
+        out.push((name, data));
+    }
+    Ok(out)
 }
 
 /// Each entry's normalized name and size, read from the header only.

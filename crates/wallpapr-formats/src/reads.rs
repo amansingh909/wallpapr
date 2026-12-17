@@ -183,21 +183,16 @@ pub fn wallpaper_reads(project: &Project) -> Result<SceneReads, FormatError> {
         })
         .unwrap_or_default();
     for pkg in pkgs {
-        let Ok(names) = crate::pkg::entry_names(&pkg) else {
-            continue;
-        };
-        for (name, size) in names {
-            if files.len() >= MAX_JSON_FILES {
-                break;
-            }
+        let left = MAX_JSON_FILES.saturating_sub(files.len());
+        if left == 0 {
+            break;
+        }
+        let want = |name: &str, size: u64| {
             let lower = name.to_ascii_lowercase();
-            if size <= MAX_JSON_BYTES
-                && lower.ends_with(".json")
-                && lower != scene_name
-                && let Ok(Some(bytes)) = crate::pkg::read_entry(&pkg, &name)
-            {
-                files.push(bytes);
-            }
+            size <= MAX_JSON_BYTES && lower.ends_with(".json") && lower != scene_name
+        };
+        if let Ok(found) = crate::pkg::read_entries(&pkg, &want, left) {
+            files.extend(found.into_iter().map(|(_, bytes)| bytes));
         }
     }
     for bytes in files {

@@ -2,7 +2,9 @@
 
 use anyhow::{Context as _, anyhow};
 use khronos_egl as egl;
-use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState, Region};
+use smithay_client_toolkit::compositor::{
+    CompositorHandler, CompositorState, FrameCallbackData, Region,
+};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::shell::WaylandSurface;
@@ -10,9 +12,7 @@ use smithay_client_toolkit::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
     LayerSurfaceConfigure, SurfaceKind,
 };
-use smithay_client_toolkit::{
-    delegate_compositor, delegate_layer, delegate_output, delegate_registry, registry_handlers,
-};
+use smithay_client_toolkit::{delegate_registry, registry_handlers};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_output::{self, Transform, WlOutput};
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -408,7 +408,7 @@ impl Desktop {
             .egl
             .ok_or_else(|| anyhow!("{name} is not configured yet"))?;
         let wl = sh.layer.wl_surface().clone();
-        wl.frame(&self.qh, wl.clone());
+        wl.frame(&self.qh, FrameCallbackData(wl.clone()));
         self.gl.swap(surface)?;
         // Only a swap that went through commits the frame request; after a
         // failed one the screen stays ready so the next frame retries.
@@ -984,9 +984,8 @@ wayland_client::delegate_noop!(Desktop: ignore WpFractionalScaleManagerV1);
 wayland_client::delegate_noop!(Desktop: ignore WpViewporter);
 wayland_client::delegate_noop!(Desktop: ignore WpViewport);
 
-delegate_compositor!(Desktop);
-delegate_output!(Desktop);
-delegate_layer!(Desktop);
+// Compositor, output and layer shell events go to the toolkit's handlers.
+smithay_client_toolkit::delegate_dispatch2!(Desktop);
 delegate_registry!(Desktop);
 
 impl ProvidesRegistryState for Desktop {

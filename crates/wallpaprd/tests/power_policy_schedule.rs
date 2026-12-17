@@ -6,7 +6,7 @@ use wallpapr_ipc::Settings;
 use wallpapr_wayland::DesktopEvent;
 use wallpaprd::policy::{Coverage, Profile, profile};
 use wallpaprd::power::{PowerState, read_power};
-use wallpaprd::schedule::{Clock, ScreenView, group, next_wake};
+use wallpaprd::schedule::{Clock, ScreenView, group, next_wake, split_by_draw_size};
 
 fn supply(root: &Path, name: &str, files: &[(&str, &str)]) {
     let d = root.join(name);
@@ -132,6 +132,26 @@ fn screen_removed_regroups() {
     ]);
     assert_eq!(g.len(), 2);
     assert_eq!(g[0].wallpaper, PathBuf::from("/w/beach"));
+}
+
+#[test]
+fn screens_that_draw_at_different_sizes_get_their_own_render() {
+    let g = group(&[
+        view("eDP-1", (1920, 1080), Some("/w/beach")),
+        view("HDMI-A-2", (2560, 1440), Some("/w/beach")),
+    ]);
+    assert_eq!(g.len(), 1);
+    // A scene that keeps every pixel: one render per size, so no screen
+    // gets a picture shrunk from a bigger render.
+    let split = split_by_draw_size(&g[0], &|s| s);
+    assert_eq!(split.len(), 2);
+    assert_eq!(split[0].size, (2560, 1440));
+    assert_eq!(split[0].screens, vec!["HDMI-A-2".to_string()]);
+    assert_eq!(split[1].size, (1920, 1080));
+    assert_eq!(split[1].screens, vec!["eDP-1".to_string()]);
+    // A photo scene drawn at 1920x1080 for both: still one render.
+    let split = split_by_draw_size(&g[0], &|_| (1920, 1080));
+    assert_eq!(split, g);
 }
 
 #[test]

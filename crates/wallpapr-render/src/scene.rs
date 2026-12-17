@@ -289,16 +289,23 @@ impl SceneRenderer {
     /// The size to draw at for a `size` target: `size` itself, or smaller
     /// (same shape) when the scene holds less detail than that many pixels
     /// show, so drawing finer would only stretch its pictures.
+    ///
+    /// Only up to a 4:3 stretch (1920x1080 for 2560x1440, as measured):
+    /// past that the particles, drawn at screen resolution, visibly soften.
+    /// And only when the crop starts on a whole picture pixel: half a pixel
+    /// off, every picture pixel would be blurred before the stretch.
     pub fn useful_size(&self, size: (u32, u32)) -> (u32, u32) {
         let (w, h) = (size.0.max(1), size.1.max(1));
         let Some(ppu) = self.detail_ppu else {
             return (w, h);
         };
         let visible = self.visible_rect((w, h));
-        let f = (visible.w * ppu / w as f32)
-            .max(visible.h * ppu / h as f32)
-            .min(1.0);
-        if f >= 1.0 {
+        let f = (visible.w * ppu / w as f32).max(visible.h * ppu / h as f32);
+        if f >= 1.0 || f < 0.75 - 1e-3 {
+            return (w, h);
+        }
+        let whole = |v: f32| (v - v.round()).abs() < 0.01;
+        if !whole(visible.x * ppu) || !whole(visible.y * ppu) {
             return (w, h);
         }
         (

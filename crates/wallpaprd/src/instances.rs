@@ -8,7 +8,7 @@ use anyhow::Context as _;
 use wallpapr_formats::{Project, Vfs};
 use wallpapr_render::{Drawn, Frame, LoadOptions, Presenter, SceneRenderer};
 
-use crate::schedule::{Clock, Group};
+use crate::schedule::{Clock, Group, split_by_draw_size};
 
 /// One loaded wallpaper.
 pub struct Instance {
@@ -17,7 +17,8 @@ pub struct Instance {
     pub title: String,
     renderer: SceneRenderer,
     clock: Clock,
-    /// The size it renders at before the render scale.
+    /// The largest of its screens. It draws at this size's useful size
+    /// (see `SceneRenderer::useful_size`) times the render scale.
     pub size: (u32, u32),
     pub screens: Vec<String>,
     /// The options it was loaded with.
@@ -122,6 +123,32 @@ impl Instances {
             }
         }
         let mut errors = Vec::new();
+        // Screens of one shape share a render only when they would draw at
+        // the same size; a loaded render of the wallpaper says which.
+        let mut split: Vec<Group> = Vec::new();
+        for g in groups {
+            if g.sizes.iter().all(|s| *s == g.size) {
+                split.push(g.clone());
+                continue;
+            }
+            if !old.iter().any(|i| i.wallpaper == g.wallpaper) {
+                match self.load_instance(gl, &g.wallpaper, assets, &opts_for(&g.wallpaper)) {
+                    Ok(inst) => old.push(inst),
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        tracing::warn!("{}: {msg}", g.wallpaper.display());
+                        errors.extend(g.screens.iter().map(|s| (s.clone(), msg.clone())));
+                        continue;
+                    }
+                }
+            }
+            let probe = old
+                .iter()
+                .find(|i| i.wallpaper == g.wallpaper)
+                .expect("loaded above");
+            split.extend(split_by_draw_size(g, &|s| probe.renderer.useful_size(s)));
+        }
+        let groups = &split[..];
         // Match in passes over every group: first renders that already
         // serve one of the group's screens, then ones of the same size,
         // then any of the same wallpaper. A screen keeps its own render and
@@ -203,16 +230,14 @@ impl Instances {
         })
     }
 
-    /// Draws an instance's next frame for screens of `target` size (the
-    /// largest showing it) times `render_scale`, no finer than the scene's
-    /// detail.
+    /// Draws an instance's next frame at its useful size times
+    /// `render_scale`.
     pub fn draw(
         &mut self,
         gl: &glow::Context,
         id: u32,
         now: Instant,
         render_scale: f32,
-        target: (u32, u32),
     ) -> anyhow::Result<Drawn> {
         let inst = self
             .list
@@ -220,10 +245,9 @@ impl Instances {
             .find(|i| i.id == id)
             .ok_or_else(|| anyhow::anyhow!("no instance {id}"))?;
         let scale = render_scale.clamp(0.1, 1.0);
-        let (w, h) = inst.renderer.useful_size((
-            ((target.0 as f32 * scale).round() as u32).max(1),
-            ((target.1 as f32 * scale).round() as u32).max(1),
-        ));
+        let (uw, uh) = inst.renderer.useful_size(inst.size);
+        let w = ((uw as f32 * scale).round() as u32).max(1);
+        let h = ((uh as f32 * scale).round() as u32).max(1);
         let (time, delta) = inst.clock.tick(now);
         // Stamped before drawing: a draw that keeps failing must still wait
         // for its next frame, or the loop would spin.

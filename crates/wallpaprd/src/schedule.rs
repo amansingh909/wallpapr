@@ -19,11 +19,14 @@ pub struct Group {
     /// The largest member's size; every member has the same shape.
     pub size: (u32, u32),
     pub screens: Vec<String>,
+    /// Each member's size, in the order of `screens`.
+    pub sizes: Vec<(u32, u32)>,
 }
 
 /// Groups screens by wallpaper and shape: screens of the same shape (within
-/// 1%) share one render, sized for the largest. The render is scaled to
-/// each screen.
+/// 1%) can share one render, sized for the largest and scaled to each
+/// screen. [`split_by_draw_size`] keeps that sharing to screens that would
+/// draw at the same size anyway.
 pub fn group(screens: &[ScreenView]) -> Vec<Group> {
     let mut sorted: Vec<&ScreenView> = screens.iter().filter(|s| s.wallpaper.is_some()).collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
@@ -36,6 +39,7 @@ pub fn group(screens: &[ScreenView]) -> Vec<Group> {
         {
             Some(g) => {
                 g.screens.push(s.name.clone());
+                g.sizes.push(s.size);
                 if area(s.size) > area(g.size) {
                     g.size = s.size;
                 }
@@ -44,10 +48,44 @@ pub fn group(screens: &[ScreenView]) -> Vec<Group> {
                 wallpaper: wp,
                 size: s.size,
                 screens: vec![s.name.clone()],
+                sizes: vec![s.size],
             }),
         }
     }
     groups
+}
+
+/// Splits a group whose screens would be drawn at different sizes (`draw`
+/// gives the size a screen's own render would have): those screens each
+/// get their own render, so none shows a picture shrunk from a bigger one,
+/// which loses fine detail. Screens that draw at the same size keep
+/// sharing.
+pub fn split_by_draw_size(g: &Group, draw: &dyn Fn((u32, u32)) -> (u32, u32)) -> Vec<Group> {
+    let mut out: Vec<((u32, u32), Group)> = Vec::new();
+    for (name, &size) in g.screens.iter().zip(&g.sizes) {
+        let d = draw(size);
+        match out.iter_mut().find(|(k, _)| *k == d) {
+            Some((_, sub)) => {
+                sub.screens.push(name.clone());
+                sub.sizes.push(size);
+                if area(size) > area(sub.size) {
+                    sub.size = size;
+                }
+            }
+            None => out.push((
+                d,
+                Group {
+                    wallpaper: g.wallpaper.clone(),
+                    size,
+                    screens: vec![name.clone()],
+                    sizes: vec![size],
+                },
+            )),
+        }
+    }
+    let mut out: Vec<Group> = out.into_iter().map(|(_, g)| g).collect();
+    out.sort_by_key(|g| std::cmp::Reverse(area(g.size)));
+    out
 }
 
 fn area(size: (u32, u32)) -> u64 {

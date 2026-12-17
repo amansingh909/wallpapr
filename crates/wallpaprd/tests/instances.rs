@@ -47,18 +47,37 @@ fn apply_loads_and_shares() {
     assert_eq!(inst.count(), 1);
     let id = inst.instance_of("eDP-1").unwrap();
     assert_eq!(inst.instance_of("HDMI-A-2"), Some(id));
-    let drawn = inst
-        .draw(gl.gl(), id, Instant::now(), 1.0, (2560, 1440))
-        .unwrap();
+    let drawn = inst.draw(gl.gl(), id, Instant::now(), 1.0).unwrap();
     assert_eq!((drawn.width, drawn.height), (1920, 1080));
-    let drawn = inst
-        .draw(gl.gl(), id, Instant::now(), 1.0, (1920, 1080))
-        .unwrap();
+    // The battery render scale still saves work after the cap.
+    let drawn = inst.draw(gl.gl(), id, Instant::now(), 0.5).unwrap();
+    assert_eq!((drawn.width, drawn.height), (960, 540));
+    assert_eq!(gl.error(), None);
+    inst.destroy(gl.gl());
+}
+
+#[test]
+fn a_scene_that_keeps_every_pixel_gets_a_render_per_size() {
+    let a = require!(assets());
+    let beach = require!(wallpaper("beach"));
+    let gl = require!(context());
+    let mut inst = Instances::new(gl.gl()).unwrap();
+    let opts = LoadOptions::default();
+    let errors = inst.apply(
+        gl.gl(),
+        &group(&views(Some(&beach), Some(&beach))),
+        Some(&a),
+        &|_| opts.clone(),
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(inst.count(), 2);
+    let small = inst.instance_of("eDP-1").unwrap();
+    let big = inst.instance_of("HDMI-A-2").unwrap();
+    assert_ne!(small, big);
+    let drawn = inst.draw(gl.gl(), small, Instant::now(), 1.0).unwrap();
     assert_eq!((drawn.width, drawn.height), (1920, 1080));
-    let drawn = inst
-        .draw(gl.gl(), id, Instant::now(), 0.5, (2560, 1440))
-        .unwrap();
-    assert_eq!((drawn.width, drawn.height), (1280, 720));
+    let drawn = inst.draw(gl.gl(), big, Instant::now(), 1.0).unwrap();
+    assert_eq!((drawn.width, drawn.height), (2560, 1440));
     assert_eq!(gl.error(), None);
     inst.destroy(gl.gl());
 }
@@ -92,15 +111,11 @@ fn apply_drops_and_regroups() {
         "gtr is kept, not reloaded"
     );
     assert_ne!(inst.instance_of("HDMI-A-2"), Some(first));
-    let drawn = inst
-        .draw(gl.gl(), first, Instant::now(), 1.0, (1920, 1080))
-        .unwrap();
+    let drawn = inst.draw(gl.gl(), first, Instant::now(), 1.0).unwrap();
     assert_eq!((drawn.width, drawn.height), (1920, 1080));
     // The beach draws its own detail: every pixel of the big screen.
     let beach_id = inst.instance_of("HDMI-A-2").unwrap();
-    let drawn = inst
-        .draw(gl.gl(), beach_id, Instant::now(), 1.0, (2560, 1440))
-        .unwrap();
+    let drawn = inst.draw(gl.gl(), beach_id, Instant::now(), 1.0).unwrap();
     assert_eq!((drawn.width, drawn.height), (2560, 1440));
     inst.apply(gl.gl(), &group(&views(Some(&gtr), None)), Some(&a), &|_| {
         opts.clone()
@@ -165,7 +180,7 @@ fn failed_draw_still_waits() {
     let id = inst.instance_of("huge").unwrap();
     let now = Instant::now();
     assert!(inst.due(id, now, 30));
-    assert!(inst.draw(gl.gl(), id, now, 1.0, (60000, 60000)).is_err());
+    assert!(inst.draw(gl.gl(), id, now, 1.0).is_err());
     assert!(
         !inst.due(id, now, 30),
         "a failed draw must still wait a frame, or the loop spins"

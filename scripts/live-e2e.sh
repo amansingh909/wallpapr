@@ -111,6 +111,25 @@ python3 -I -c 'import json,sys; [print(x["name"], x["size"][0], x["size"][1]) fo
         esac
     done
 
+# The beach draws its own detail: screens of different sizes must each get
+# their own render, not a picture shrunk from the biggest one.
+W set "$WALLPAPR_TESTDATA/beach" > /dev/null || fail "set beach"
+sleep 3
+W --json status > "$T/status-beach.json"
+python3 -I - "$T/status-beach.json" <<'EOF' || fail "beach renders"
+import json, sys
+screens = json.load(open(sys.argv[1]))["data"]["screens"]
+assert all(x["state"] == "showing" for x in screens), screens
+sizes = {}
+for x in screens:
+    sizes.setdefault(tuple(x["size"]), set()).add(x["instance"])
+assert all(len(v) == 1 for v in sizes.values()), sizes
+assert len({i for v in sizes.values() for i in v}) == len(sizes), sizes
+EOF
+ok "the beach gets one render per screen size"
+W set gtr > /dev/null || fail "set gtr again"
+sleep 2
+
 if ls -l "/proc/$PID/fd" 2> /dev/null | grep -E 'nvidia|renderD129' > /dev/null; then
     fail "the daemon opened an NVIDIA device"
 fi

@@ -9,7 +9,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 use wallpapr_ipc::{LibraryEntry, Request, Settings, Status, WallpaperValues};
 
-use crate::draft::Draft;
+use crate::draft::{Draft, Outcome};
 use crate::options::OptionsBox;
 use crate::presets::{Actions, Pick, PresetRow, ask_name, confirm, matching, next_name};
 use crate::service::ask;
@@ -30,6 +30,8 @@ struct Inner {
     selected: RefCell<Option<PathBuf>>,
     /// The selected wallpaper's own values: saved, and as edited.
     draft: RefCell<Draft<WallpaperValues>>,
+    /// Set while the code puts the grid's selection back.
+    reverting: Cell<bool>,
     options: OptionsBox,
     presets: PresetRow,
     notify: Notify,
@@ -220,6 +222,7 @@ impl WallpapersPage {
                 thumbs: RefCell::new(HashMap::new()),
                 selected: RefCell::new(None),
                 draft: RefCell::new(Draft::new(WallpaperValues::default())),
+                reverting: Cell::new(false),
                 options,
                 presets,
                 notify,
@@ -270,10 +273,22 @@ impl WallpapersPage {
                 let Some(inner) = weak.upgrade() else {
                     return;
                 };
+                if inner.reverting.get() {
+                    return;
+                }
                 let picked = grid.selected_children().first().map(|c| c.index());
                 let entry = picked.and_then(|i| inner.entries.borrow().get(i as usize).cloned());
-                if let Some(e) = entry {
-                    show_details(&inner, &e);
+                let Some(e) = entry else {
+                    return;
+                };
+                let editing = inner.selected.borrow().clone();
+                match editing {
+                    Some(cur) if cur != e.path && inner.draft.borrow().is_dirty() => {
+                        // Back to the wallpaper being edited, then ask.
+                        select_path(&inner, &cur);
+                        ask_before_switch(&inner, e.path.clone());
+                    }
+                    _ => show_details(&inner, &e),
                 }
             }
         ));
@@ -295,7 +310,7 @@ impl WallpapersPage {
         inner.apply.connect_clicked(glib::clone!(
             #[strong]
             weak,
-            move |_| apply_clicked(weak.clone())
+            move |_| apply_now(weak.clone(), None)
         ));
         WallpapersPage {
             widget: page.upcast(),
@@ -307,6 +322,97 @@ impl WallpapersPage {
     pub fn refresh(&self) {
         refresh(Rc::downgrade(&self.inner));
     }
+
+    /// Whether the panel holds edits not applied yet.
+    pub fn has_changes(&self) -> bool {
+        self.inner.draft.borrow().is_dirty()
+    }
+
+    /// The title of the wallpaper being edited.
+    pub fn edited_title(&self) -> String {
+        selected_entry(&self.inner).map_or_else(|| "this wallpaper".into(), |e| e.title)
+    }
+
+    /// Drops the panel's edits and shows the saved values again.
+    pub fn discard(&self) {
+        discard_edits(&self.inner);
+    }
+
+    /// Applies the panel's edits; `done` hears how it ended.
+    pub fn apply(&self, done: impl FnOnce(&Outcome) + 'static) {
+        apply_now(Rc::downgrade(&self.inner), Some(Box::new(done)));
+    }
+}
+
+/// Selects a wallpaper's tile without treating it as the person's pick.
+fn select_path(inner: &Inner, path: &Path) {
+    let at = inner.entries.borrow().iter().position(|e| e.path == path);
+    if let Some(child) = at.and_then(|i| inner.grid.child_at_index(i as i32)) {
+        inner.reverting.set(true);
+        inner.grid.select_child(&child);
+        inner.reverting.set(false);
+    }
+}
+
+fn discard_edits(inner: &Rc<Inner>) {
+    let saved = inner.draft.borrow_mut().discard();
+    if let Some(e) = selected_entry(inner) {
+        inner.options.show(&e, &saved, inner.defaults.get());
+        show_pick(inner);
+    }
+}
+
+/// Moves to another wallpaper's details once the person said what to do
+/// with the edits not applied yet.
+fn ask_before_switch(inner: &Rc<Inner>, to: PathBuf) {
+    let title = selected_entry(inner).map_or_else(|| "this wallpaper".into(), |e| e.title);
+    let dialog = gtk::AlertDialog::builder()
+        .modal(true)
+        .message(format!("Apply your changes to {title}?"))
+        .detail("Some of this wallpaper's options were changed but not applied yet.")
+        .buttons(["Cancel", "Discard", "Apply"])
+        .cancel_button(0)
+        .default_button(2)
+        .build();
+    let weak = Rc::downgrade(inner);
+    let go = move |weak: &Weak<Inner>, to: &Path| {
+        if let Some(inner) = weak.upgrade() {
+            let entry = inner
+                .entries
+                .borrow()
+                .iter()
+                .find(|e| e.path == to)
+                .cloned();
+            if let Some(e) = entry {
+                select_path(&inner, to);
+                show_details(&inner, &e);
+            }
+        }
+    };
+    dialog.choose(
+        window_of(inner).as_ref(),
+        gtk::gio::Cancellable::NONE,
+        move |choice| match choice {
+            Ok(1) => {
+                if let Some(inner) = weak.upgrade() {
+                    discard_edits(&inner);
+                }
+                go(&weak, &to);
+            }
+            Ok(2) => {
+                let w = weak.clone();
+                apply_now(
+                    weak.clone(),
+                    Some(Box::new(move |outcome: &Outcome| {
+                        if outcome.lets_window_close() {
+                            go(&w, &to);
+                        }
+                    })),
+                );
+            }
+            _ => {}
+        },
+    );
 }
 
 fn refresh(weak: Weak<Inner>) {
@@ -687,11 +793,17 @@ fn target(inner: &Inner) -> Option<String> {
     None
 }
 
-fn apply_clicked(weak: Weak<Inner>) {
+/// What runs when an apply started from a question ends.
+type AfterApply = Box<dyn FnOnce(&Outcome)>;
+
+fn apply_now(weak: Weak<Inner>, done: Option<AfterApply>) {
     let Some(inner) = weak.upgrade() else {
         return;
     };
     let Some(wallpaper) = inner.selected.borrow().clone() else {
+        if let Some(done) = done {
+            done(&Outcome::Saved);
+        }
         return;
     };
     let screen = target(&inner);
@@ -717,12 +829,20 @@ fn apply_clicked(weak: Weak<Inner>) {
             return;
         };
         inner.apply.set_sensitive(true);
-        match result {
+        let outcome = match result {
             Ok(()) => {
                 inner.draft.borrow_mut().applied(values);
-                refresh(weak.clone())
+                refresh(weak.clone());
+                Outcome::Saved
             }
-            Err(e) => (inner.notify)(Some(format!("Could not apply the wallpaper: {e}"))),
+            Err(e) => {
+                let msg = format!("Could not apply the wallpaper: {e}");
+                (inner.notify)(Some(msg.clone()));
+                Outcome::Failed(msg)
+            }
+        };
+        if let Some(done) = done {
+            done(&outcome);
         }
     });
 }

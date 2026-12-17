@@ -23,6 +23,25 @@ impl Outcome {
     }
 }
 
+/// Where edits wait that were not applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unapplied {
+    Settings,
+    Wallpaper,
+}
+
+/// Which edits closing the window asks about first: the settings, then the
+/// wallpaper panel.
+pub fn first_unapplied(settings: bool, wallpaper: bool) -> Option<Unapplied> {
+    if settings {
+        Some(Unapplied::Settings)
+    } else if wallpaper {
+        Some(Unapplied::Wallpaper)
+    } else {
+        None
+    }
+}
+
 /// What Wallpapr runs with and the window's edited copy.
 #[derive(Debug, Default)]
 pub struct Draft<T = Settings> {
@@ -124,6 +143,15 @@ fn rebase<T: Clone + Serialize + DeserializeOwned>(old: &T, current: &T, new: &T
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn closing_asks_about_settings_first() {
+        assert_eq!(first_unapplied(true, true), Some(Unapplied::Settings));
+        assert_eq!(first_unapplied(false, true), Some(Unapplied::Wallpaper));
+        assert_eq!(first_unapplied(true, false), Some(Unapplied::Settings));
+        assert_eq!(first_unapplied(false, false), None);
+    }
+
     #[test]
     fn draft_works_for_wallpaper_values() {
         use wallpapr_ipc::WallpaperValues;

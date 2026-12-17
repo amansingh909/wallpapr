@@ -7,6 +7,7 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use crate::about;
+use crate::draft::{Unapplied, first_unapplied};
 use crate::service;
 use crate::settings::SettingsPage;
 use crate::wallpapers::{Notify, WallpapersPage};
@@ -133,6 +134,8 @@ pub fn present(app: &gtk::Application) {
     window.connect_close_request(glib::clone!(
         #[strong]
         settings,
+        #[strong]
+        wallpapers,
         move |w| {
             if let Some(p) = &state_path {
                 let (width, height) = w.default_size();
@@ -156,11 +159,17 @@ pub fn present(app: &gtk::Application) {
                 });
                 return glib::Propagation::Stop;
             }
-            if !settings.has_changes() {
+            let Some(which) = first_unapplied(settings.has_changes(), wallpapers.has_changes())
+            else {
                 return glib::Propagation::Proceed;
-            }
+            };
             if !asking.replace(true) {
-                ask_about_changes(w, settings.clone(), asking.clone());
+                match which {
+                    Unapplied::Settings => ask_about_changes(w, settings.clone(), asking.clone()),
+                    Unapplied::Wallpaper => {
+                        ask_about_wallpaper(w, wallpapers.clone(), asking.clone())
+                    }
+                }
             }
             glib::Propagation::Stop
         }
@@ -217,6 +226,48 @@ fn ask_about_changes(
                 // A failed or partly failed apply keeps the window open
                 // with the problem shown.
                 settings.apply(move |outcome| {
+                    if let (true, Some(w)) = (outcome.lets_window_close(), weak.upgrade()) {
+                        w.close();
+                    }
+                });
+            }
+            _ => {}
+        }
+    });
+}
+
+/// Asks what to do with the wallpaper panel's edits before closing; closing
+/// again afterwards finds nothing left to ask about.
+fn ask_about_wallpaper(
+    window: &gtk::ApplicationWindow,
+    wallpapers: Rc<WallpapersPage>,
+    asking: Rc<std::cell::Cell<bool>>,
+) {
+    let dialog = gtk::AlertDialog::builder()
+        .modal(true)
+        .message(format!(
+            "Apply your changes to {}?",
+            wallpapers.edited_title()
+        ))
+        .detail("Some of this wallpaper's options were changed but not applied yet.")
+        .buttons(["Cancel", "Discard", "Apply"])
+        .cancel_button(0)
+        .default_button(2)
+        .build();
+    let weak = window.downgrade();
+    dialog.choose(Some(window), gtk::gio::Cancellable::NONE, move |choice| {
+        asking.set(false);
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        match choice {
+            Ok(1) => {
+                wallpapers.discard();
+                window.close();
+            }
+            Ok(2) => {
+                let weak = window.downgrade();
+                wallpapers.apply(move |outcome| {
                     if let (true, Some(w)) = (outcome.lets_window_close(), weak.upgrade()) {
                         w.close();
                     }

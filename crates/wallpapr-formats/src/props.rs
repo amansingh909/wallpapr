@@ -20,6 +20,13 @@ pub enum PropertyType {
     Unknown(String),
 }
 
+/// One entry of a choice list: what it shows and the value it stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub label: String,
+    pub value: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct PropertyDef {
     pub key: String,
@@ -29,6 +36,21 @@ pub struct PropertyDef {
     pub min: Option<f32>,
     pub max: Option<f32>,
     pub condition: Option<String>,
+    /// Where the creator placed it in the list.
+    pub order: i64,
+    /// A slider's step.
+    pub step: Option<f32>,
+    /// A choice list's entries, values as text.
+    pub choices: Vec<Choice>,
+}
+
+/// A JSON value as the text Wallpaper Engine compares it as.
+fn value_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -269,6 +291,22 @@ impl UserProperties {
                             .get("condition")
                             .and_then(|c| c.as_str())
                             .map(|s| s.to_string()),
+                        order: val.get("order").and_then(|o| o.as_i64()).unwrap_or(0),
+                        step: val.get("step").and_then(|s| s.as_f64()).map(|s| s as f32),
+                        choices: val
+                            .get("options")
+                            .and_then(|o| o.as_array())
+                            .map(|list| {
+                                list.iter()
+                                    .filter_map(|c| {
+                                        Some(Choice {
+                                            label: value_text(c.get("label")?),
+                                            value: value_text(c.get("value")?),
+                                        })
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                     },
                 );
             }

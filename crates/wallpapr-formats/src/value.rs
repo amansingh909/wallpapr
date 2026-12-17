@@ -731,7 +731,7 @@ fn parse_timeline_anim(v: &Value) -> Option<TimelineAnim> {
     })
 }
 
-fn parse_user_binding(v: &Value) -> Option<UserBinding> {
+pub(crate) fn parse_user_binding(v: &Value) -> Option<UserBinding> {
     if let Some(name) = v.as_str() {
         if !name.is_empty() {
             return Some(UserBinding {

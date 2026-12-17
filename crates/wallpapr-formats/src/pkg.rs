@@ -152,3 +152,89 @@ impl PkgArchive {
         self.entries.keys().map(String::as_str)
     }
 }
+
+/// One entry of the archive at `path`, read without loading the rest: the
+/// header, then only that entry's bytes. The name is matched like
+/// [`PkgArchive::get`]: normalized, then without regard to letter case.
+/// `Ok(None)` when the archive has no such entry.
+pub fn read_entry(path: &Path, name: &str) -> Result<Option<Vec<u8>>, FormatError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let shown = path.display().to_string();
+    let io = |e| FormatError::io(&shown, e);
+    let mut f = std::fs::File::open(path).map_err(io)?;
+    let len = f.metadata().map_err(io)?.len();
+    let mut r = std::io::BufReader::new(&mut f);
+    let mut pos: u64 = 0;
+    let u32_at = |r: &mut std::io::BufReader<&mut std::fs::File>, pos: &mut u64| {
+        let mut b = [0u8; 4];
+        r.read_exact(&mut b).map_err(|_| {
+            FormatError::corrupt(&shown, format!("ends inside the header at byte {pos}"))
+        })?;
+        *pos += 4;
+        Ok::<u32, FormatError>(u32::from_le_bytes(b))
+    };
+    let string = |r: &mut std::io::BufReader<&mut std::fs::File>, pos: &mut u64, n: usize| {
+        let mut b = vec![0u8; n];
+        r.read_exact(&mut b).map_err(|_| {
+            FormatError::corrupt(&shown, format!("string of {n} bytes runs past the end"))
+        })?;
+        *pos += n as u64;
+        Ok::<String, FormatError>(String::from_utf8_lossy(&b).into_owned())
+    };
+    let ver_len = u32_at(&mut r, &mut pos)? as usize;
+    if !(4..=64).contains(&ver_len) {
+        return Err(FormatError::corrupt(
+            &shown,
+            format!("version string length {ver_len}"),
+        ));
+    }
+    let version = string(&mut r, &mut pos, ver_len)?;
+    if !version.starts_with("PKGV") {
+        return Err(FormatError::corrupt(
+            &shown,
+            format!("bad magic {version:?}"),
+        ));
+    }
+    let count = u32_at(&mut r, &mut pos)? as u64;
+    if count > len.saturating_sub(pos) / MIN_ENTRY as u64 {
+        return Err(FormatError::corrupt(
+            &shown,
+            format!("{count} entries cannot fit in {len} bytes"),
+        ));
+    }
+    let want = normalize_path(name);
+    let want_lower = want.to_ascii_lowercase();
+    let (mut exact, mut loose) = (None, None);
+    for _ in 0..count {
+        let name_len = u32_at(&mut r, &mut pos)? as usize;
+        if name_len > MAX_NAME {
+            return Err(FormatError::corrupt(
+                &shown,
+                format!("entry name of {name_len} bytes"),
+            ));
+        }
+        let entry = normalize_path(&string(&mut r, &mut pos, name_len)?);
+        let off = u32_at(&mut r, &mut pos)? as u64;
+        let size = u32_at(&mut r, &mut pos)? as u64;
+        if entry == want {
+            exact = Some((entry.clone(), off, size));
+        } else if loose.is_none() && entry.to_ascii_lowercase() == want_lower {
+            loose = Some((entry, off, size));
+        }
+    }
+    let Some((entry, off, size)) = exact.or(loose) else {
+        return Ok(None);
+    };
+    let start = pos + off;
+    if start.checked_add(size).is_none_or(|end| end > len) {
+        return Err(FormatError::corrupt(
+            &shown,
+            format!("entry {entry} ({size} bytes at {start}) runs past the end ({len} bytes)"),
+        ));
+    }
+    drop(r);
+    f.seek(SeekFrom::Start(start)).map_err(io)?;
+    let mut data = vec![0u8; size as usize];
+    f.read_exact(&mut data).map_err(io)?;
+    Ok(Some(data))
+}

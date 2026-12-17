@@ -124,6 +124,10 @@ pub struct Desktop {
     window_info: std::collections::HashMap<u32, ZcosmicToplevelHandleV1>,
     windows: WindowTracker,
     windows_dirty: bool,
+    /// Each window's app id, by the window list handle's id.
+    app_ids: std::collections::HashMap<u32, String>,
+    /// Windows of this app count for nothing (see `ignore_app`).
+    ignored_app: Option<String>,
     qh: QueueHandle<Desktop>,
     screens: Vec<Screen>,
     events: Vec<DesktopEvent>,
@@ -174,6 +178,8 @@ pub fn connect() -> anyhow::Result<(Connection, EventQueue<Desktop>, Desktop)> {
         window_info: std::collections::HashMap::new(),
         windows: WindowTracker::default(),
         windows_dirty: false,
+        app_ids: std::collections::HashMap::new(),
+        ignored_app: None,
         qh,
         screens: Vec::new(),
         events: Vec::new(),
@@ -438,6 +444,49 @@ impl Desktop {
         self.gl.error()
     }
 
+    /// Makes every window of this app (Wallpapr's own) count for nothing:
+    /// it never covers a screen, is never the focused or maximized window.
+    pub fn ignore_app(&mut self, app_id: &str) {
+        self.ignored_app = Some(app_id.to_string());
+        let ids: Vec<(u32, bool)> = self
+            .app_ids
+            .iter()
+            .map(|(id, a)| (*id, a == app_id))
+            .collect();
+        for (id, own) in ids {
+            self.windows.ignore(id, own);
+        }
+        self.windows_changed();
+    }
+
+    /// Every open window's app id, and whether it counts for nothing.
+    pub fn window_apps(&self) -> Vec<(String, bool)> {
+        let mut apps: Vec<(String, bool)> = self
+            .app_ids
+            .iter()
+            .map(|(id, a)| (a.clone(), self.windows.is_ignored(*id)))
+            .collect();
+        apps.sort();
+        apps
+    }
+
+    fn app_id(&mut self, id: u32, app_id: String) {
+        let own = self.ignored_app.as_deref() == Some(app_id.as_str());
+        self.app_ids.insert(id, app_id);
+        if own != self.windows.is_ignored(id) {
+            self.windows.ignore(id, own);
+            self.windows_changed();
+        }
+    }
+
+    /// Window facts and coverage need working out again.
+    fn windows_changed(&mut self) {
+        self.windows_dirty = true;
+        for s in &mut self.screens {
+            s.coverage_dirty = true;
+        }
+    }
+
     /// Whether the compositor reports what overlaps a surface.
     pub fn has_overlap_notify(&self) -> bool {
         self.overlap_notify.is_some()
@@ -451,7 +500,10 @@ impl Desktop {
     fn fraction(&self, i: usize) -> f32 {
         let s = &self.screens[i];
         match s.shown.as_ref().and_then(|sh| sh.logical) {
-            Some(logical) => covered_fraction(logical, &s.tracker.rects()),
+            Some(logical) => covered_fraction(
+                logical,
+                &s.tracker.rects_except(&|id| self.windows.is_ignored(id)),
+            ),
             None => 0.0,
         }
     }
@@ -509,6 +561,7 @@ impl Desktop {
             obj.destroy();
         }
         self.windows.closed(id);
+        self.app_ids.remove(&id);
         self.windows_dirty = true;
         self.closing.closed(id, on, std::time::Instant::now());
     }
@@ -917,8 +970,11 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for Desktop {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let ext_foreign_toplevel_handle_v1::Event::Closed = event {
-            state.window_closed(handle.id().protocol_id());
+        let id = handle.id().protocol_id();
+        match event {
+            ext_foreign_toplevel_handle_v1::Event::Closed => state.window_closed(id),
+            ext_foreign_toplevel_handle_v1::Event::AppId { app_id } => state.app_id(id, app_id),
+            _ => {}
         }
     }
 }

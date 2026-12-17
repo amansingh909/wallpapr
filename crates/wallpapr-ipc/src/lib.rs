@@ -10,6 +10,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+/// The app window's id, which the desktop reports for its windows.
+pub const APP_ID: &str = "io.github.amansingh909.Wallpapr";
+
 /// The longest request line accepted.
 pub const MAX_REQUEST: usize = 64 * 1024;
 

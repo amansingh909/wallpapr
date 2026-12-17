@@ -1,6 +1,6 @@
 //! Prints, once a second, what windows are doing on each screen.
 //!
-//! `cargo run -p wallpapr-wayland --example windows_probe -- [seconds]`
+//! `cargo run -p wallpapr-wayland --example windows_probe -- [seconds] [app id to ignore]`
 
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,9 @@ fn main() -> anyhow::Result<()> {
     unsafe { wallpapr_render::device::restrict_egl_to_mesa() };
     let (conn, queue, desktop) = connect()?;
     let mut desktop = desktop;
+    if let Some(app) = std::env::args().nth(2) {
+        desktop.ignore_app(&app);
+    }
     println!(
         "window information available: {}",
         desktop.has_window_info()
@@ -37,6 +40,12 @@ fn main() -> anyhow::Result<()> {
                 .map(|s| format!("{} {:?}", s.name, desktop.window_facts(&s.name)))
                 .collect();
             println!("{:>3}s {}", start.elapsed().as_secs(), line.join(" | "));
+            let apps: Vec<String> = desktop
+                .window_apps()
+                .into_iter()
+                .map(|(a, ignored)| format!("{a} ignored={ignored}"))
+                .collect();
+            println!("     windows: {apps:?}");
         }
     }
     Ok(())

@@ -91,8 +91,15 @@ impl OverlapTracker {
     }
 
     pub fn rects(&self) -> Vec<Rect> {
+        self.rects_except(&|_| false)
+    }
+
+    /// Every overlapping area but those of the windows `skip` names.
+    pub fn rects_except(&self, skip: &dyn Fn(u32) -> bool) -> Vec<Rect> {
         self.toplevels
-            .values()
+            .iter()
+            .filter(|(id, _)| !skip(**id))
+            .map(|(_, r)| r)
             .chain(self.layers.values())
             .copied()
             .collect()

@@ -129,7 +129,7 @@ Turn off **Start Wallpapr when you log in** in Settings first. Then remove the p
 
 The app's Settings page edits `~/.config/wallpapr/config.toml`. The main choices:
 
-- **When something covers a screen:** what to do (keep running, pause or stop) when a window is fullscreen, when one is maximized, when windows hide most of the screen, when another app is focused on it, and on the screen you are not using.
+- **When something covers a screen:** what to do (keep running, pause or stop) when a window is fullscreen, when one is maximized, when windows hide most of the screen, when another app is focused on it, and on the screen you are not using. The Wallpapr window itself never counts, so a wallpaper keeps playing while you adjust it.
 - **Battery:** keep running, battery saver, pause or stop, and a charge level to pause below.
 - **Quality:** frame rate limit, render resolution, particles on or off, and the default particle speed and size.
 - **General:** start at login, the top panel icon, the Wallpaper Engine assets folder, your wallpaper folders, and which graphics card to use.

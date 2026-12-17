@@ -26,6 +26,8 @@ struct Window {
     minimized: bool,
     activated: bool,
     fullscreen: bool,
+    /// Counts for nothing, like Wallpapr's own window.
+    ignored: bool,
 }
 
 /// Every window's states and screens, by window id.
@@ -42,6 +44,16 @@ impl WindowTracker {
         w.minimized = states.contains(&MINIMIZED);
         w.activated = states.contains(&ACTIVATED);
         w.fullscreen = states.contains(&FULLSCREEN);
+    }
+
+    /// Makes a window count, or not, for every fact. Wallpapr's own window
+    /// is ignored, so adjusting a wallpaper never pauses it.
+    pub fn ignore(&mut self, id: u32, ignored: bool) {
+        self.windows.entry(id).or_default().ignored = ignored;
+    }
+
+    pub fn is_ignored(&self, id: u32) -> bool {
+        self.windows.get(&id).is_some_and(|w| w.ignored)
     }
 
     pub fn output_enter(&mut self, id: u32, screen: &str) {
@@ -77,7 +89,11 @@ impl WindowTracker {
     /// accepts on this screen (the ones overlap reports place on the
     /// workspace being shown). Focus elsewhere counts every window.
     pub fn facts_where(&self, screen: &str, visible_here: &dyn Fn(u32) -> bool) -> ScreenWindows {
-        let shown = || self.windows.iter().filter(|(_, w)| !w.minimized);
+        let shown = || {
+            self.windows
+                .iter()
+                .filter(|(_, w)| !w.minimized && !w.ignored)
+        };
         let here = || {
             shown()
                 .filter(|(id, w)| w.screens.contains(screen) && visible_here(**id))

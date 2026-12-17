@@ -14,7 +14,7 @@ mod winstate;
 
 use gtk::prelude::*;
 
-pub const APP_ID: &str = "io.github.amansingh909.Wallpapr";
+pub const APP_ID: &str = wallpapr_ipc::APP_ID;
 
 fn main() -> gtk::glib::ExitCode {
     if std::env::args()

@@ -70,3 +70,14 @@ fn leave_unknown_is_harmless() {
     t.layer_leave("nothing");
     assert!(t.rects().is_empty());
 }
+
+#[test]
+fn skipped_windows_cover_nothing() {
+    let mut t = OverlapTracker::default();
+    t.toplevel_enter(1, r(0, 0, 1920, 1080));
+    t.toplevel_enter(2, r(10, 0, 10, 10));
+    t.layer_enter("panel", 2, r(0, 0, 1920, 30));
+    let rects = t.rects_except(&|id| id == 1);
+    assert_eq!(rects, vec![r(10, 0, 10, 10), r(0, 0, 1920, 30)]);
+    assert!(t.has_toplevel(1), "still known as on this workspace");
+}

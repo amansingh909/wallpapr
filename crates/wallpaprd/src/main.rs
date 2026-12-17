@@ -81,7 +81,9 @@ fn run() -> anyhow::Result<()> {
         )
         .map_err(|e| anyhow::anyhow!("signals: {e}"))?;
 
-    let (conn, queue, desktop) = wallpapr_wayland::connect()?;
+    let (conn, queue, mut desktop) = wallpapr_wayland::connect()?;
+    // The Wallpapr window never pauses a wallpaper, so changes show live.
+    desktop.ignore_app(wallpapr_ipc::APP_ID);
     let mut svc = Service::new(paths, config, config_error, desktop)?;
 
     // Clicks in the top panel icon's menu arrive here from its own thread.

@@ -12,7 +12,7 @@ The first release.
 
 - Plays Wallpaper Engine scene wallpapers on the COSMIC desktop: image layers, shader effects and particles. Sound, text layers, scripts, mouse parallax and 3D scenes are not supported yet.
 - Draws each screen at its own size on the built-in graphics, and keeps a separate NVIDIA card asleep unless told otherwise.
-- Rules for each screen: keep running, pause or stop when a window is fullscreen or maximized, when windows hide most of the screen, when another app is focused there, and on the screen you are not using.
+- Rules for each screen: keep running, pause or stop when a window is fullscreen or maximized, when windows hide most of the screen, when another app is focused there, and on the screen you are not using. The Wallpapr window never counts for these.
 - Battery rules: keep running, battery saver, pause or stop on battery, and a charge level to pause below.
 - The Wallpapr app: browse your wallpapers, play one on every screen or one screen, set particle speed and size per wallpaper, change every setting (changes wait for Apply), and start Wallpapr at login. It remembers its window size.
 - An icon in the top panel to pause or resume, see what each screen plays, open the app or stop Wallpapr.

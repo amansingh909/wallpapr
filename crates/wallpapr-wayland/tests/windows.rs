@@ -90,3 +90,36 @@ fn facts_where_ignores_hidden_windows() {
     let none_visible = t.facts_where("eDP-1", &|_| false);
     assert_eq!(none_visible, ScreenWindows::default());
 }
+
+#[test]
+fn ignored_window_counts_for_nothing() {
+    let mut t = WindowTracker::default();
+    t.output_enter(1, "HDMI-A-2");
+    t.state(1, &[ACTIVATED, MAXIMIZED, FULLSCREEN]);
+    t.ignore(1, true);
+    assert_eq!(t.facts("HDMI-A-2"), none());
+    assert_eq!(t.facts("eDP-1"), none(), "no focus elsewhere either");
+    t.ignore(1, false);
+    assert!(t.facts("HDMI-A-2").focused_here);
+}
+
+#[test]
+fn ignoring_one_window_keeps_the_others() {
+    let mut t = WindowTracker::default();
+    t.output_enter(1, "HDMI-A-2");
+    t.state(1, &[ACTIVATED]);
+    t.ignore(1, true);
+    t.output_enter(2, "eDP-1");
+    t.state(2, &[MAXIMIZED]);
+    let laptop = t.facts("eDP-1");
+    assert!(laptop.maximized && !laptop.focused_here && !laptop.focus_elsewhere);
+}
+
+#[test]
+fn ignore_before_any_state_still_holds() {
+    let mut t = WindowTracker::default();
+    t.ignore(1, true);
+    t.output_enter(1, "eDP-1");
+    t.state(1, &[ACTIVATED]);
+    assert_eq!(t.facts("eDP-1"), none());
+}

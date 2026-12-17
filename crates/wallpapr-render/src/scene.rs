@@ -56,6 +56,9 @@ pub struct SceneRenderer {
     objects: Vec<SceneObject>,
     props: UserProperties,
     ortho: Vec2,
+    /// Pixels per scene unit past which drawing shows no more detail, or
+    /// `None` when more pixels always show more. See [`detail_ppu`].
+    detail_ppu: Option<f32>,
     zoom: f32,
     /// Particle time per second of frame time.
     particle_speed: f32,
@@ -233,6 +236,7 @@ impl SceneRenderer {
         } else {
             [0.0, 0.0, 0.0, 1.0]
         };
+        let detail_ppu = detail_ppu(&layers, &load_worlds);
         let copy = Program::new(gl, COPY_VS, COPY_FS).map_err(anyhow::Error::msg)?;
         let composite = Program::new(gl, COMPOSITE_VS, COPY_FS).map_err(anyhow::Error::msg)?;
         Ok(SceneRenderer {
@@ -246,6 +250,7 @@ impl SceneRenderer {
             objects: scene.objects,
             props,
             ortho,
+            detail_ppu,
             zoom: g.zoom,
             particle_speed: opts.particle_speed.max(0.0),
             clear,
@@ -279,6 +284,27 @@ impl SceneRenderer {
     /// The scene units the target shows.
     pub fn visible_rect(&self, size: (u32, u32)) -> Rect {
         zoomed(cover_rect((self.ortho.x, self.ortho.y), size), self.zoom)
+    }
+
+    /// The size to draw at for a `size` target: `size` itself, or smaller
+    /// (same shape) when the scene holds less detail than that many pixels
+    /// show, so drawing finer would only stretch its pictures.
+    pub fn useful_size(&self, size: (u32, u32)) -> (u32, u32) {
+        let (w, h) = (size.0.max(1), size.1.max(1));
+        let Some(ppu) = self.detail_ppu else {
+            return (w, h);
+        };
+        let visible = self.visible_rect((w, h));
+        let f = (visible.w * ppu / w as f32)
+            .max(visible.h * ppu / h as f32)
+            .min(1.0);
+        if f >= 1.0 {
+            return (w, h);
+        }
+        (
+            ((w as f32 * f).round() as u32).max(1),
+            ((h as f32 * f).round() as u32).max(1),
+        )
     }
 
     fn canvas_for(
@@ -575,6 +601,43 @@ impl SceneRenderer {
         self.composite.destroy(gl);
         let _ = (Mat4::IDENTITY, self.caps);
     }
+}
+
+/// Pixels per scene unit past which a scene shows no more detail: when
+/// every layer is a plain picture (Wallpaper Engine's generic image
+/// shaders), the densest picture, and never under one pixel per unit so
+/// particles stay crisp. `None` when a layer draws its own detail (any other
+/// shader), has no picture, or there is no layer.
+fn detail_ppu(layers: &[ImageLayer], worlds: &[Mat4]) -> Option<f32> {
+    if layers.is_empty() {
+        return None;
+    }
+    let mut ppu = 1.0f32;
+    for l in layers {
+        let shader = l.pass.shader.to_ascii_lowercase();
+        let plain = shader
+            .strip_prefix("genericimage")
+            .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()));
+        if !plain {
+            return None;
+        }
+        let (tw, th) = l
+            .pass
+            .textures
+            .iter()
+            .find_map(|(slot, src)| match (slot, src) {
+                (0, TextureSource::File(t)) => Some(t.image_size),
+                _ => None,
+            })?;
+        let world = worlds.get(l.object)?;
+        let sx = world.x_axis.truncate().length() * l.size.x;
+        let sy = world.y_axis.truncate().length() * l.size.y;
+        if sx <= 0.0 || sy <= 0.0 {
+            continue;
+        }
+        ppu = ppu.max(tw as f32 / sx).max(th as f32 / sy);
+    }
+    Some(ppu)
 }
 
 /// Binds a layer pass's textures and uniforms and draws the layer quad into

@@ -16,14 +16,14 @@ pub struct ScreenView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub wallpaper: PathBuf,
-    /// The size every member has.
+    /// The largest member's size; every member has the same shape.
     pub size: (u32, u32),
     pub screens: Vec<String>,
 }
 
-/// Groups screens by wallpaper and size: only screens of the same size
-/// share a render. A render scaled down to a smaller screen loses most of
-/// its fine detail, so each size gets its own render.
+/// Groups screens by wallpaper and shape: screens of the same shape (within
+/// 1%) share one render, sized for the largest. The render is scaled to
+/// each screen.
 pub fn group(screens: &[ScreenView]) -> Vec<Group> {
     let mut sorted: Vec<&ScreenView> = screens.iter().filter(|s| s.wallpaper.is_some()).collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
@@ -32,9 +32,14 @@ pub fn group(screens: &[ScreenView]) -> Vec<Group> {
         let wp = s.wallpaper.clone().unwrap();
         match groups
             .iter_mut()
-            .find(|g| g.wallpaper == wp && g.size == s.size)
+            .find(|g| g.wallpaper == wp && same_shape(g.size, s.size))
         {
-            Some(g) => g.screens.push(s.name.clone()),
+            Some(g) => {
+                g.screens.push(s.name.clone());
+                if area(s.size) > area(g.size) {
+                    g.size = s.size;
+                }
+            }
             None => groups.push(Group {
                 wallpaper: wp,
                 size: s.size,
@@ -43,6 +48,18 @@ pub fn group(screens: &[ScreenView]) -> Vec<Group> {
         }
     }
     groups
+}
+
+fn area(size: (u32, u32)) -> u64 {
+    size.0 as u64 * size.1 as u64
+}
+
+/// Aspect ratios within 1%, as the presenter fills a screen without
+/// cropping.
+pub fn same_shape(a: (u32, u32), b: (u32, u32)) -> bool {
+    let ra = a.0.max(1) as f64 / a.1.max(1) as f64;
+    let rb = b.0.max(1) as f64 / b.1.max(1) as f64;
+    (ra / rb - 1.0).abs() <= 0.01
 }
 
 /// Shader time wraps at this many seconds so `f32` stays precise.

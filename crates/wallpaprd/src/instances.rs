@@ -203,13 +203,16 @@ impl Instances {
         })
     }
 
-    /// Draws an instance's next frame at its size times `render_scale`.
+    /// Draws an instance's next frame for screens of `target` size (the
+    /// largest showing it) times `render_scale`, no finer than the scene's
+    /// detail.
     pub fn draw(
         &mut self,
         gl: &glow::Context,
         id: u32,
         now: Instant,
         render_scale: f32,
+        target: (u32, u32),
     ) -> anyhow::Result<Drawn> {
         let inst = self
             .list
@@ -217,8 +220,10 @@ impl Instances {
             .find(|i| i.id == id)
             .ok_or_else(|| anyhow::anyhow!("no instance {id}"))?;
         let scale = render_scale.clamp(0.1, 1.0);
-        let w = ((inst.size.0 as f32 * scale).round() as u32).max(1);
-        let h = ((inst.size.1 as f32 * scale).round() as u32).max(1);
+        let (w, h) = inst.renderer.useful_size((
+            ((target.0 as f32 * scale).round() as u32).max(1),
+            ((target.1 as f32 * scale).round() as u32).max(1),
+        ));
         let (time, delta) = inst.clock.tick(now);
         // Stamped before drawing: a draw that keeps failing must still wait
         // for its next frame, or the loop would spin.

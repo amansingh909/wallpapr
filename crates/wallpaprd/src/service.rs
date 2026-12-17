@@ -461,13 +461,23 @@ impl Service {
         render_scale: f32,
         snapshot: Option<&str>,
     ) -> anyhow::Result<Option<image::RgbaImage>> {
+        // Drawn for the largest of the screens it goes to: a paused bigger
+        // screen in the same group does not make the others pay for it.
+        let target = self
+            .desktop
+            .screens()
+            .into_iter()
+            .filter(|s| screens.contains(&s.name))
+            .map(|s| s.size)
+            .max_by_key(|&(w, h)| w as u64 * h as u64)
+            .ok_or_else(|| anyhow::anyhow!("no screen to draw {id} on"))?;
         self.desktop.make_current_none()?;
         let mut instances = self
             .instances
             .take()
             .expect("instances live until shutdown");
         let result = (|| {
-            let drawn = instances.draw(self.desktop.gl(), id, now, render_scale)?;
+            let drawn = instances.draw(self.desktop.gl(), id, now, render_scale, target)?;
             let mut shot = None;
             // Each screen on its own: one that fails does not stop the others.
             for s in screens {

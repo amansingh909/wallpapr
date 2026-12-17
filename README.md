@@ -25,7 +25,7 @@ It is written in Rust and built to stay out of the way. A scene playing on a 108
 - **Pauses when nobody can see it.** Each screen pauses on its own when a window is fullscreen or maximized, or when windows hide most of it. It can also pause the screen you are not working on. Each rule can be set to keep running, pause, or stop and free the memory.
 - **Goes easy on your battery.** On battery it switches to a saver mode (lower frame rate, resolution and particle count), or pauses, or stops: your choice. It can also pause below a charge level you pick.
 - **Draws each screen at its own size**, on the built-in graphics. It never wakes a separate NVIDIA card unless you ask it to.
-- **A small app** to browse your wallpapers, play one on all screens or just one, tune particle speed and size per wallpaper, and change every setting.
+- **A small app** to browse your wallpapers, play one on all screens or just one, change each wallpaper's own options and particle sizes, save them as presets, and change every setting.
 - **An icon in the top panel** to pause everything, see what each screen plays, open the app or stop Wallpapr.
 - **A command line**, `wallpapr`, for scripts and keyboard shortcuts.
 - **Finds your wallpapers by itself**: your Steam Workshop downloads and Wallpaper Engine's sample scenes, plus any folders you add.
@@ -106,7 +106,7 @@ Turn off **Start Wallpapr when you log in** in Settings first. Then remove the p
 
 ## Using Wallpapr
 
-**The app** has three pages. *Wallpapers* shows your library; select one to choose its screens and its particle speed and size, then press Apply. *Settings* holds every option; your changes wait in a bar at the bottom until you press Apply or Discard, and closing the window asks about any you left. The mouse wheel scrolls the pages and never moves a slider. The window opens at the size you left it. *About* has the version, links and credits. Closing the window leaves your wallpapers playing.
+**The app** has three pages. *Wallpapers* shows your library; select one to choose its screens, its own options (the colors, switches and sliders its creator made, only the ones Wallpapr can draw), its particle speed and size, and the size of each particle effect, such as the rain or the smoke, then press Apply. Save the panel's values as a named preset to switch between looks; *Creator's default* always brings back the original. Picking another wallpaper or closing the window with changes not applied asks first. *Settings* holds every option; your changes wait in a bar at the bottom until you press Apply or Discard, and closing the window asks about any you left. The mouse wheel scrolls the pages and never moves a slider. The window opens at the size you left it. *About* has the version, links and credits. Closing the window leaves your wallpapers playing.
 
 **The top panel icon** opens a menu: pause or resume every screen, see what each screen plays, open the app, or stop Wallpapr. You can hide it in Settings.
 

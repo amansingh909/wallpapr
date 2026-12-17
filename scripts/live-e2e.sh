@@ -156,12 +156,16 @@ ok "settings round trip"
 GTR=$(W --json status | python3 -I -c '
 import json, sys
 print(next(sc["wallpaper"] for sc in json.load(sys.stdin)["data"]["screens"] if sc["wallpaper"]))')
-RAW "{\"cmd\":\"set_options\",\"wallpaper\":\"$GTR\",\"particle_speed\":0.3,\"particle_size\":null}" | grep -q '"ok":true' || fail "set_options"
+RAW "{\"cmd\":\"set_options\",\"wallpaper\":\"$GTR\",\"values\":{\"particle_speed\":0.3,\"effect_sizes\":{\"Smoke cloud\":2.0}}}" | grep -q '"ok":true' || fail "set_options"
 grep -q '"particle_speed": 0.3' "$T/state/wallpapr/state.json" || fail "options saved to the state"
+grep -q '"Smoke cloud": 2.0' "$T/state/wallpapr/state.json" || fail "effect size saved to the state"
 W --json status | grep -q '"state": "showing"' || fail "still showing after set_options"
-RAW "{\"cmd\":\"set_options\",\"wallpaper\":\"$GTR\",\"particle_speed\":null,\"particle_size\":null}" | grep -q '"ok":true' || fail "reset options"
+RAW "{\"cmd\":\"set_options\",\"wallpaper\":\"$GTR\",\"values\":{}}" | grep -q '"ok":true' || fail "reset options"
 grep -q 'particle_speed' "$T/state/wallpapr/state.json" && fail "reset options left them in the state"
-RAW '{"cmd":"set_options","wallpaper":"/nowhere","particle_speed":1.0,"particle_size":null}' | grep -q '"ok":false' || fail "options for a wallpaper outside the library"
+RAW '{"cmd":"set_options","wallpaper":"/nowhere","values":{"particle_speed":1.0}}' | grep -q '"ok":false' || fail "options for a wallpaper outside the library"
+RAW "{\"cmd\":\"save_preset\",\"wallpaper\":\"$GTR\",\"preset\":{\"name\":\"Big smoke\",\"values\":{\"effect_sizes\":{\"Smoke cloud\":2.0}}}}" | grep -q '"ok":true' || fail "save a preset"
+grep -q '"Big smoke"' "$T/data/wallpapr/presets.json" || fail "preset saved to the presets file"
+RAW "{\"cmd\":\"delete_preset\",\"wallpaper\":\"$GTR\",\"name\":\"big smoke\"}" | grep -q '"ok":true' || fail "delete a preset"
 W --json list | python3 -I -c '
 import json, sys
 assert any(e["screens"] for e in json.load(sys.stdin)["data"])' || fail "list names the screens showing a wallpaper"

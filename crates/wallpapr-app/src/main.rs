@@ -2,12 +2,15 @@
 //! draws the wallpapers and keeps running when the window closes.
 
 mod about;
+mod draft;
 mod scheme;
 mod service;
 mod settings;
 mod thumbs;
 mod wallpapers;
+mod wheel;
 mod window;
+mod winstate;
 
 use gtk::prelude::*;
 

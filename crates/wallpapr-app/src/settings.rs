@@ -1,16 +1,18 @@
-//! The Settings page: every Wallpapr setting, applied as it changes.
+//! The Settings page: every Wallpapr setting. Changes wait in a bar at
+//! the bottom until you apply or discard them.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
-use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use wallpapr_ipc::{Action, BatteryAction, Gpu, Request, Settings, Status};
 
+use crate::draft::Draft;
 use crate::service::ask;
 use crate::wallpapers::Notify;
+use crate::wheel::scroll_page_not_value;
 
 const ACTIONS: [Action; 3] = [Action::Run, Action::Pause, Action::Stop];
 const ACTION_NAMES: [&str; 3] = ["Keep running", "Pause", "Stop"];
@@ -68,16 +70,22 @@ pub fn nearest(choices: &[f32], value: f32) -> u32 {
     best as u32
 }
 
+/// Runs once an apply finishes: `true` when the settings were saved.
+type AfterApply = Box<dyn FnOnce(bool)>;
+
 struct Inner {
-    current: RefCell<Settings>,
+    /// What Wallpapr runs with and the edits waiting for Apply.
+    draft: RefCell<Draft>,
     /// The real settings have been shown at least once.
     loaded: Cell<bool>,
     /// Set while the code fills the controls, so fills are not sent back.
     loading: Cell<bool>,
     page: gtk::Box,
-    /// A slider's send waiting for the slider to rest.
-    pending: RefCell<Option<glib::SourceId>>,
     in_flight: Cell<bool>,
+    /// Waits for the apply in flight.
+    after_apply: RefCell<Vec<AfterApply>>,
+    /// The bar with Apply and Discard, shown while edits wait.
+    bar: gtk::Revealer,
     dirty: Cell<bool>,
     notify: Notify,
     fullscreen: gtk::DropDown,
@@ -173,6 +181,7 @@ fn slider(lo: f64, hi: f64, step: f64, digits: i32) -> gtk::Scale {
     s.set_draw_value(true);
     s.set_value_pos(gtk::PositionType::Right);
     s.set_width_request(220);
+    scroll_page_not_value(&s);
     s
 }
 
@@ -346,14 +355,36 @@ impl SettingsPage {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .build();
+        let discard = gtk::Button::with_label("Discard");
+        let apply = gtk::Button::builder()
+            .label("Apply")
+            .css_classes(["suggested-action"])
+            .build();
+        let actions = gtk::ActionBar::new();
+        actions.pack_start(
+            &gtk::Label::builder()
+                .label("Changes not applied yet")
+                .css_classes(["dim-label"])
+                .build(),
+        );
+        actions.pack_end(&apply);
+        actions.pack_end(&discard);
+        let bar = gtk::Revealer::builder()
+            .child(&actions)
+            .transition_type(gtk::RevealerTransitionType::SlideUp)
+            .build();
+        let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        outer.append(&scroller);
+        outer.append(&bar);
 
         let inner = Rc::new(Inner {
-            current: RefCell::new(Settings::default()),
+            draft: RefCell::new(Draft::default()),
             loaded: Cell::new(false),
             loading: Cell::new(false),
             page: page.clone(),
-            pending: RefCell::new(None),
             in_flight: Cell::new(false),
+            after_apply: RefCell::new(Vec::new()),
+            bar,
             dirty: Cell::new(false),
             notify,
             fullscreen,
@@ -377,10 +408,29 @@ impl SettingsPage {
             gpu,
         });
         connect(&inner, &choose_assets);
+        let w = Rc::downgrade(&inner);
+        apply.connect_clicked(move |_| apply_now(&w, None));
+        let w = Rc::downgrade(&inner);
+        discard.connect_clicked(move |_| discard_now(&w));
         SettingsPage {
-            widget: scroller.upcast(),
+            widget: outer.upcast(),
             inner,
         }
+    }
+
+    /// Whether edits are waiting for Apply.
+    pub fn has_changes(&self) -> bool {
+        self.inner.draft.borrow().is_dirty()
+    }
+
+    /// Applies the waiting edits; `done` learns whether they were saved.
+    pub fn apply(&self, done: impl FnOnce(bool) + 'static) {
+        apply_now(&Rc::downgrade(&self.inner), Some(Box::new(done)));
+    }
+
+    /// Drops the waiting edits.
+    pub fn discard(&self) {
+        discard_now(&Rc::downgrade(&self.inner));
     }
 
     /// Reloads the settings and what the desktop reports.
@@ -393,7 +443,7 @@ impl SettingsPage {
 fn connect(inner: &Rc<Inner>, choose_assets: &gtk::Button) {
     let w = Rc::downgrade(inner);
     let on_drop = |dd: &gtk::DropDown, w: Weak<Inner>, set: fn(&mut Settings, u32)| {
-        dd.connect_selected_notify(move |dd| edit(&w, |s| set(s, dd.selected()), false));
+        dd.connect_selected_notify(move |dd| edit(&w, |s| set(s, dd.selected())));
     };
     on_drop(&inner.fullscreen, w.clone(), |s, i| {
         s.fullscreen = index_action(i)
@@ -423,7 +473,7 @@ fn connect(inner: &Rc<Inner>, choose_assets: &gtk::Button) {
         s.gpu = if i == 1 { Gpu::Nvidia } else { Gpu::Integrated }
     });
     let on_slider = |sc: &gtk::Scale, w: Weak<Inner>, set: fn(&mut Settings, f64)| {
-        sc.connect_value_changed(move |sc| edit(&w, |s| set(s, sc.value()), true));
+        sc.connect_value_changed(move |sc| edit(&w, |s| set(s, sc.value())));
     };
     on_slider(&inner.battery_below, w.clone(), |s, v| {
         s.battery_below = v.round() as u8
@@ -431,7 +481,7 @@ fn connect(inner: &Rc<Inner>, choose_assets: &gtk::Button) {
     on_slider(&inner.speed, w.clone(), |s, v| s.particle_speed = v as f32);
     on_slider(&inner.size, w.clone(), |s, v| s.particle_size = v as f32);
     let on_switch = |sw: &gtk::Switch, w: Weak<Inner>, set: fn(&mut Settings, bool)| {
-        sw.connect_active_notify(move |sw| edit(&w, |s| set(s, sw.is_active()), false));
+        sw.connect_active_notify(move |sw| edit(&w, |s| set(s, sw.is_active())));
     };
     on_switch(&inner.particles, w.clone(), |s, v| s.particles = v);
     on_switch(&inner.login, w.clone(), |s, v| s.start_at_login = v);
@@ -450,31 +500,52 @@ fn connect(inner: &Rc<Inner>, choose_assets: &gtk::Button) {
     ));
 }
 
-/// Changes the current settings and sends them (sliders: once they rest).
-fn edit(weak: &Weak<Inner>, change: impl FnOnce(&mut Settings), slider: bool) {
+/// Changes the edited settings; they wait for Apply.
+fn edit(weak: &Weak<Inner>, change: impl FnOnce(&mut Settings)) {
     let Some(inner) = weak.upgrade() else {
         return;
     };
     if !may_send(inner.loaded.get(), inner.loading.get()) {
         return;
     }
-    change(&mut inner.current.borrow_mut());
-    if slider {
-        if let Some(id) = inner.pending.take() {
-            id.remove();
-        }
-        let w = weak.clone();
-        let id = glib::timeout_add_local_once(Duration::from_millis(300), move || {
-            if let Some(i) = w.upgrade() {
-                // The source is done; forget it without removing it.
-                let _ = i.pending.take();
-            }
-            send(w);
-        });
-        *inner.pending.borrow_mut() = Some(id);
-    } else {
-        send(weak.clone());
+    inner.draft.borrow_mut().edit(change);
+    update_bar(&inner);
+}
+
+fn update_bar(inner: &Inner) {
+    inner.bar.set_reveal_child(inner.draft.borrow().is_dirty());
+}
+
+fn apply_now(weak: &Weak<Inner>, done: Option<AfterApply>) {
+    let Some(inner) = weak.upgrade() else {
+        return;
+    };
+    if let Some(done) = done {
+        inner.after_apply.borrow_mut().push(done);
     }
+    if !inner.draft.borrow().is_dirty() && !inner.in_flight.get() {
+        finish_apply(&inner, true);
+        return;
+    }
+    drop(inner);
+    send(weak.clone());
+}
+
+fn finish_apply(inner: &Inner, saved: bool) {
+    let waiting: Vec<AfterApply> = inner.after_apply.borrow_mut().drain(..).collect();
+    for f in waiting {
+        f(saved);
+    }
+}
+
+fn discard_now(weak: &Weak<Inner>) {
+    let Some(inner) = weak.upgrade() else {
+        return;
+    };
+    let shown = inner.draft.borrow_mut().discard();
+    show(&inner, &shown, None);
+    update_bar(&inner);
+    (inner.notify)(None);
 }
 
 /// Sends the current settings; one request at a time, the newest last.
@@ -487,10 +558,13 @@ fn send(weak: Weak<Inner>) {
         return;
     }
     inner.in_flight.set(true);
-    let settings = inner.current.borrow().clone();
+    let settings = inner.draft.borrow().current().clone();
     drop(inner);
     glib::spawn_future_local(async move {
-        let reply = ask(Request::SetSettings { settings }).await;
+        let reply = ask(Request::SetSettings {
+            settings: settings.clone(),
+        })
+        .await;
         let Some(inner) = weak.upgrade() else {
             return;
         };
@@ -500,15 +574,22 @@ fn send(weak: Weak<Inner>) {
             return;
         }
         match reply {
-            Ok(r) if r.message == "settings saved" => (inner.notify)(None),
-            // Saved with a note, like a login change systemd refused.
             Ok(r) => {
-                (inner.notify)(Some(r.message));
-                refresh(weak.clone());
+                inner.draft.borrow_mut().applied(settings);
+                update_bar(&inner);
+                if r.message == "settings saved" {
+                    (inner.notify)(None);
+                } else {
+                    // Saved with a note, like a login change systemd refused.
+                    (inner.notify)(Some(r.message));
+                    refresh(weak.clone());
+                }
+                finish_apply(&inner, true);
             }
             Err(e) => {
+                // The edits stay waiting, so nothing is lost.
                 (inner.notify)(Some(format!("Could not save the settings: {e}")));
-                refresh(weak.clone());
+                finish_apply(&inner, false);
             }
         }
     });
@@ -529,9 +610,10 @@ fn pick_folder(
         let Some(path) = path else {
             return;
         };
-        edit(&weak, |s| set(s, path), false);
+        edit(&weak, |s| set(s, path));
         if let Some(inner) = weak.upgrade() {
-            show(&inner, &inner.current.borrow().clone(), None);
+            let current = inner.draft.borrow().current().clone();
+            show(&inner, &current, None);
         }
     });
 }
@@ -548,7 +630,13 @@ fn refresh(weak: Weak<Inner>) {
                 let status = status
                     .ok()
                     .and_then(|r| serde_json::from_value::<Status>(r.data).ok());
-                show(&inner, &s, status.as_ref());
+                // Edits waiting for Apply stay on the page.
+                let shown = inner.draft.borrow_mut().loaded(s);
+                match shown {
+                    Some(s) => show(&inner, &s, status.as_ref()),
+                    None => show_status(&inner, status.as_ref()),
+                }
+                update_bar(&inner);
                 if let Some(e) = status.as_ref().and_then(|st| st.config_error.as_deref()) {
                     (inner.notify)(Some(crate::service::config_problem(e)));
                 }
@@ -562,7 +650,6 @@ fn refresh(weak: Weak<Inner>) {
 /// Fills the controls from `s` without sending anything back.
 fn show(inner: &Rc<Inner>, s: &Settings, status: Option<&Status>) {
     inner.loading.set(true);
-    *inner.current.borrow_mut() = s.clone();
     inner.fullscreen.set_selected(action_index(s.fullscreen));
     inner.maximized.set_selected(action_index(s.maximized));
     inner.covered.set_selected(action_index(s.covered));
@@ -589,6 +676,14 @@ fn show(inner: &Rc<Inner>, s: &Settings, status: Option<&Status>) {
         .gpu
         .set_selected(if s.gpu == Gpu::Nvidia { 1 } else { 0 });
     fill_folders(inner, &s.library);
+    show_status(inner, status);
+    inner.loading.set(false);
+    inner.loaded.set(true);
+    inner.page.set_sensitive(true);
+}
+
+/// Greys out the rows the desktop cannot support.
+fn show_status(inner: &Inner, status: Option<&Status>) {
     if let Some(st) = status {
         for r in &inner.window_rows {
             r.set_sensitive(st.window_info);
@@ -599,9 +694,6 @@ fn show(inner: &Rc<Inner>, s: &Settings, status: Option<&Status>) {
             .covered_row
             .set_tooltip_text((!st.cover_pause_available).then_some(WINDOW_INFO_TIP));
     }
-    inner.loading.set(false);
-    inner.loaded.set(true);
-    inner.page.set_sensitive(true);
 }
 
 fn fill_folders(inner: &Rc<Inner>, folders: &[PathBuf]) {
@@ -614,17 +706,13 @@ fn fill_folders(inner: &Rc<Inner>, folders: &[PathBuf]) {
             .build();
         let w = Rc::downgrade(inner);
         remove.connect_clicked(move |_| {
-            edit(
-                &w,
-                |s| {
-                    if i < s.library.len() {
-                        s.library.remove(i);
-                    }
-                },
-                false,
-            );
+            edit(&w, |s| {
+                if i < s.library.len() {
+                    s.library.remove(i);
+                }
+            });
             if let Some(inner) = w.upgrade() {
-                let lib = inner.current.borrow().library.clone();
+                let lib = inner.draft.borrow().current().library.clone();
                 fill_folders(&inner, &lib);
             }
         });
@@ -645,17 +733,13 @@ fn fill_folders(inner: &Rc<Inner>, folders: &[PathBuf]) {
             let Some(path) = res.ok().and_then(|f| f.path()) else {
                 return;
             };
-            edit(
-                &w2,
-                |s| {
-                    if !s.library.contains(&path) {
-                        s.library.push(path.clone());
-                    }
-                },
-                false,
-            );
+            edit(&w2, |s| {
+                if !s.library.contains(&path) {
+                    s.library.push(path.clone());
+                }
+            });
             if let Some(inner) = w2.upgrade() {
-                let lib = inner.current.borrow().library.clone();
+                let lib = inner.draft.borrow().current().library.clone();
                 fill_folders(&inner, &lib);
             }
         });

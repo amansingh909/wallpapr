@@ -10,6 +10,7 @@ use crate::about;
 use crate::service;
 use crate::settings::SettingsPage;
 use crate::wallpapers::{Notify, WallpapersPage};
+use crate::winstate::{self, WindowState};
 
 /// Shows the window, or brings the open one forward.
 pub fn present(app: &gtk::Application) {
@@ -17,12 +18,20 @@ pub fn present(app: &gtk::Application) {
         w.present();
         return;
     }
+    let state_path = winstate::path();
+    let state = state_path
+        .as_deref()
+        .map(winstate::load)
+        .unwrap_or(winstate::DEFAULT);
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Wallpapr")
-        .default_width(1100)
-        .default_height(720)
+        .default_width(state.width)
+        .default_height(state.height)
         .build();
+    if state.maximized {
+        window.maximize();
+    }
 
     let header = gtk::HeaderBar::new();
     let search = gtk::SearchEntry::builder()
@@ -117,6 +126,29 @@ pub fn present(app: &gtk::Application) {
     window.add_action(&refresh);
     app.set_accels_for_action("win.refresh", &["F5", "<Ctrl>r"]);
 
+    window.connect_close_request(glib::clone!(
+        #[strong]
+        settings,
+        move |w| {
+            if let Some(p) = &state_path {
+                let (width, height) = w.default_size();
+                let s = WindowState {
+                    width,
+                    height,
+                    maximized: w.is_maximized(),
+                };
+                if let Err(e) = winstate::save(p, s) {
+                    eprintln!("wallpapr-app: could not save the window size: {e}");
+                }
+            }
+            if !settings.has_changes() {
+                return glib::Propagation::Proceed;
+            }
+            ask_about_changes(w, settings.clone());
+            glib::Propagation::Stop
+        }
+    ));
+
     window.present();
 
     // Make sure wallpaprd runs; say so when it cannot be started.
@@ -133,6 +165,41 @@ pub fn present(app: &gtk::Application) {
             Err(_) => notify(Some(
                 "Wallpapr's background service could not be checked.".to_string(),
             )),
+        }
+    });
+}
+
+/// Asks what to do with settings edited but not applied when the window
+/// closes: keep the window, drop them, or apply them and then close.
+fn ask_about_changes(window: &gtk::ApplicationWindow, settings: Rc<SettingsPage>) {
+    let dialog = gtk::AlertDialog::builder()
+        .modal(true)
+        .message("Apply your settings changes?")
+        .detail("Some settings were changed but not applied yet.")
+        .buttons(["Cancel", "Discard", "Apply"])
+        .cancel_button(0)
+        .default_button(2)
+        .build();
+    let weak = window.downgrade();
+    dialog.choose(Some(window), gtk::gio::Cancellable::NONE, move |choice| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        match choice {
+            Ok(1) => {
+                settings.discard();
+                window.close();
+            }
+            Ok(2) => {
+                let weak = window.downgrade();
+                // A failed apply keeps the window open with the problem shown.
+                settings.apply(move |saved| {
+                    if let (true, Some(w)) = (saved, weak.upgrade()) {
+                        w.close();
+                    }
+                });
+            }
+            _ => {}
         }
     });
 }

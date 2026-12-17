@@ -11,6 +11,7 @@ use wallpapr_ipc::{LibraryEntry, Request, Settings, Status};
 
 use crate::service::ask;
 use crate::thumbs;
+use crate::wheel::scroll_page_not_value;
 
 /// Shows a problem in the window (`None` clears it).
 pub type Notify = Rc<dyn Fn(Option<String>)>;
@@ -35,6 +36,8 @@ struct Inner {
     search: gtk::SearchEntry,
     empty: gtk::Label,
     details: gtk::Box,
+    /// Reset and Apply, kept in view below the scrolling details.
+    footer: gtk::Box,
     nothing: gtk::Label,
     preview: gtk::Picture,
     title: gtk::Label,
@@ -80,6 +83,7 @@ fn scale(lo: f64, hi: f64) -> gtk::Scale {
     s.set_value_pos(gtk::PositionType::Right);
     s.add_mark(1.0, gtk::PositionType::Bottom, Some("normal"));
     s.set_hexpand(true);
+    scroll_page_not_value(&s);
     s
 }
 
@@ -172,11 +176,18 @@ impl WallpapersPage {
         details.append(&speed);
         details.append(&label("Particle size", &["heading"]));
         details.append(&size);
-        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        buttons.set_halign(gtk::Align::End);
-        buttons.append(&reset);
-        buttons.append(&apply);
-        details.append(&buttons);
+        let footer = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .halign(gtk::Align::End)
+            .margin_top(10)
+            .margin_bottom(12)
+            .margin_start(16)
+            .margin_end(16)
+            .visible(false)
+            .build();
+        footer.append(&reset);
+        footer.append(&apply);
         let nothing = gtk::Label::builder()
             .label("Pick a wallpaper to see it here.")
             .css_classes(["dim-label"])
@@ -190,12 +201,16 @@ impl WallpapersPage {
         let side_scroller = gtk::ScrolledWindow::builder()
             .child(&side)
             .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
             .build();
+        let side_column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        side_column.append(&side_scroller);
+        side_column.append(&footer);
 
         let page = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         page.append(&scroller);
         page.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-        page.append(&side_scroller);
+        page.append(&side_column);
 
         let inner = Rc::new(Inner {
             entries: RefCell::new(Vec::new()),
@@ -210,6 +225,7 @@ impl WallpapersPage {
             search: search.clone(),
             empty,
             details,
+            footer,
             nothing,
             preview,
             title,
@@ -367,6 +383,7 @@ fn fill(inner: &Rc<Inner>, entries: Vec<LibraryEntry>) {
         None => {
             *inner.selected.borrow_mut() = None;
             inner.details.set_visible(false);
+            inner.footer.set_visible(false);
             inner.nothing.set_visible(true);
         }
     }
@@ -443,6 +460,7 @@ fn show_details(inner: &Rc<Inner>, e: &LibraryEntry) {
     *inner.selected.borrow_mut() = Some(e.path.clone());
     inner.nothing.set_visible(false);
     inner.details.set_visible(true);
+    inner.footer.set_visible(true);
     inner.title.set_text(&e.title);
     inner.kind.set_text(&kind_text(&e.kind));
     inner.playing.set_text(&if e.screens.is_empty() {

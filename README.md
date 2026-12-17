@@ -106,7 +106,7 @@ Turn off **Start Wallpapr when you log in** in Settings first. Then remove the p
 
 ## Using Wallpapr
 
-**The app** has three pages. *Wallpapers* shows your library; select one to choose its screens and its particle speed and size, then press Apply. *Settings* holds every option, and changes apply at once. *About* has the version, links and credits. Closing the window leaves your wallpapers playing.
+**The app** has three pages. *Wallpapers* shows your library; select one to choose its screens and its particle speed and size, then press Apply. *Settings* holds every option; your changes wait in a bar at the bottom until you press Apply or Discard, and closing the window asks about any you left. The mouse wheel scrolls the pages and never moves a slider. The window opens at the size you left it. *About* has the version, links and credits. Closing the window leaves your wallpapers playing.
 
 **The top panel icon** opens a menu: pause or resume every screen, see what each screen plays, open the app, or stop Wallpapr. You can hide it in Settings.
 

@@ -14,7 +14,7 @@ The first release.
 - Draws each screen at its own size on the built-in graphics, and keeps a separate NVIDIA card asleep unless told otherwise.
 - Rules for each screen: keep running, pause or stop when a window is fullscreen or maximized, when windows hide most of the screen, when another app is focused there, and on the screen you are not using.
 - Battery rules: keep running, battery saver, pause or stop on battery, and a charge level to pause below.
-- The Wallpapr app: browse your wallpapers, play one on every screen or one screen, set particle speed and size per wallpaper, change every setting, and start Wallpapr at login.
+- The Wallpapr app: browse your wallpapers, play one on every screen or one screen, set particle speed and size per wallpaper, change every setting (changes wait for Apply), and start Wallpapr at login. It remembers its window size.
 - An icon in the top panel to pause or resume, see what each screen plays, open the app or stop Wallpapr.
 - The `wallpapr` command: status, set, clear, pause, resume, list, reload, snapshot and quit.
 - Finds Steam Workshop wallpapers and Wallpaper Engine's sample scenes by itself.

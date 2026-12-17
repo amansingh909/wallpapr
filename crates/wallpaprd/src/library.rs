@@ -37,9 +37,9 @@ pub fn display_label(raw: &str) -> String {
         .replace("&nbsp;", " ")
         .replace("&amp;", "&");
     let trimmed = text.trim();
-    let key = trimmed
-        .strip_prefix("ui_browse_properties_")
-        .or_else(|| trimmed.strip_prefix("ui_"))
+    let key = ["ui_browse_properties_", "ui_editor_properties_", "ui_"]
+        .iter()
+        .find_map(|p| trimmed.strip_prefix(p))
         .filter(|k| !k.contains(char::is_whitespace));
     let words = match key {
         Some(k) => k.replace('_', " ").to_lowercase(),

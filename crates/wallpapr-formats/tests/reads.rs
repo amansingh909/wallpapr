@@ -267,3 +267,18 @@ fn several_entries_are_read_in_one_pass() {
         "at most max"
     );
 }
+
+#[test]
+fn decimal_choice_values_read_as_text() {
+    let json = serde_json::json!({"general":{"properties":{
+        "speed":{"type":"combo","value":0.5,
+                 "options":[{"label":"Slow","value":0.5},{"label":"Fast","value":1.5}]}}}});
+    let p = UserProperties::from_project_json(&json);
+    let d = &p.defs["speed"];
+    assert_eq!(d.default_value.as_string(), "0.5");
+    assert!(
+        d.choices
+            .iter()
+            .any(|c| c.value == d.default_value.as_string())
+    );
+}

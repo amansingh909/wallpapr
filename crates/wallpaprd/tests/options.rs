@@ -38,6 +38,10 @@ fn labels_read_as_words() {
     assert_eq!(display_label("Rain &amp; snow"), "Rain & snow");
     assert_eq!(display_label("Wind (Sound Effect)"), "Wind (Sound Effect)");
     assert_eq!(display_label("  "), "");
+    assert_eq!(
+        display_label("ui_editor_properties_brightness"),
+        "Brightness"
+    );
 }
 
 #[test]

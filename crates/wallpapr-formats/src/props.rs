@@ -181,6 +181,10 @@ impl UserPropValue {
             PropertyType::Combo => {
                 if let Some(i) = v.as_i64() {
                     Self::Int(i)
+                } else if v.is_f64() {
+                    // Choice values are compared as text, the way the
+                    // choice list holds them.
+                    Self::String(value_text(v))
                 } else if let Some(s) = v.as_str() {
                     if let Ok(i) = s.trim().parse::<i64>() {
                         Self::Int(i)

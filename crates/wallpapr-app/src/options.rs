@@ -196,9 +196,10 @@ impl Row {
                     Value::String(s) => s.clone(),
                     other => other.to_string(),
                 };
-                if let Some(i) = values.iter().position(|x| *x == text) {
-                    d.set_selected(i as u32);
-                }
+                // A value not in the list selects nothing, so no entry is
+                // taken as the person's choice.
+                let at = values.iter().position(|x| *x == text);
+                d.set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
             }
             Control::Text(e) => e.set_text(v.as_str().unwrap_or("")),
             Control::Static => {}

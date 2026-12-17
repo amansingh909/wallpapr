@@ -114,6 +114,20 @@ pub enum Decision {
     Stop(Reason),
 }
 
+/// Whether a screen gets frames: when its rules say run, and once anyway
+/// before its first frame. COSMIC says which windows sit on the workspace
+/// being shown only to a surface that has shown a frame; until then a
+/// maximized window on another workspace looks like one on this screen,
+/// so a screen paused before its first frame would stay paused. Stopped
+/// screens show a see-through placeholder instead.
+pub fn draws(decision: &Decision, presented: bool) -> bool {
+    match decision {
+        Decision::Run => true,
+        Decision::Pause(_) => !presented,
+        Decision::Stop(_) => false,
+    }
+}
+
 /// Applies every rule that holds for a screen; the strongest action wins,
 /// and among equals the first in the order User, LowBattery, Battery,
 /// Fullscreen, Maximized, Covered, Focused, Unused.

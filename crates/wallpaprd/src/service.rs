@@ -407,7 +407,8 @@ impl Service {
     }
 
     fn drawable(&self, screen: &str) -> bool {
-        self.desktop.is_ready(screen) && self.decision(screen) == Decision::Run
+        self.desktop.is_ready(screen)
+            && crate::policy::draws(&self.decision(screen), self.desktop.has_presented(screen))
     }
 
     /// When the loop should wake to draw, or `None` to sleep until an

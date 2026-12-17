@@ -90,6 +90,8 @@ struct Shown {
     /// A 1x1 see-through buffer stretched over the screen: the screen shows
     /// what is below, and overlap reports keep coming.
     parked: bool,
+    /// A frame has been shown, so overlap reports can be asked for.
+    presented: bool,
 }
 
 struct Screen {
@@ -299,6 +301,7 @@ impl Desktop {
             awaiting_frame: false,
             opaque,
             parked: false,
+            presented: false,
         });
         Ok(())
     }
@@ -368,6 +371,13 @@ impl Desktop {
     }
 
     /// Configured and not waiting for a frame callback.
+    /// Whether the screen's surface has shown a frame since it was made.
+    pub fn has_presented(&self, name: &str) -> bool {
+        self.index(name)
+            .and_then(|i| self.screens[i].shown.as_ref())
+            .is_some_and(|sh| sh.presented)
+    }
+
     pub fn is_ready(&self, name: &str) -> bool {
         self.index(name)
             .and_then(|i| self.screens[i].shown.as_ref())
@@ -419,6 +429,7 @@ impl Desktop {
         // Only a swap that went through commits the frame request; after a
         // failed one the screen stays ready so the next frame retries.
         sh.awaiting_frame = true;
+        sh.presented = true;
         // COSMIC attaches overlap reports only to a surface that has shown
         // a frame, so the request waits for the first one.
         if sh.overlap.is_none()

@@ -486,3 +486,18 @@ fn power_uevent_detected() {
     ));
     assert!(!is_power_event(b""));
 }
+
+#[test]
+fn a_paused_screen_still_draws_its_first_frame() {
+    use wallpaprd::policy::{Decision, Reason, draws};
+    // COSMIC says which windows sit on the shown workspace only to a
+    // surface that has shown a frame. Until then a maximized window on
+    // another workspace looks like one on this screen, so a screen paused
+    // before its first frame would never learn otherwise.
+    assert!(draws(&Decision::Pause(Reason::Maximized), false));
+    assert!(!draws(&Decision::Pause(Reason::Maximized), true));
+    assert!(draws(&Decision::Run, false));
+    assert!(draws(&Decision::Run, true));
+    // Stopped screens show a see-through placeholder instead.
+    assert!(!draws(&Decision::Stop(Reason::Maximized), false));
+}

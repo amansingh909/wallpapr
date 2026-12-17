@@ -79,19 +79,26 @@ s = json.load(open(sys.argv[1]))["data"]
 screens = s["screens"]
 assert screens, s
 assert all(x["state"] == "showing" for x in screens), screens
-# Screens of the same size share a render; different sizes each get one.
+# Screens of the same shape (within 1%) share a render; other shapes each
+# get their own.
 assert None not in [x["instance"] for x in screens], screens
-by_size = {}
+by_shape = []
 for x in screens:
-    by_size.setdefault(tuple(x["size"]), set()).add(x["instance"])
-assert all(len(v) == 1 for v in by_size.values()), by_size
-assert len({i for v in by_size.values() for i in v}) == len(by_size), by_size
+    w, h = x["size"]
+    for shape, ids in by_shape:
+        if abs((w / h) / shape - 1) <= 0.01:
+            ids.add(x["instance"])
+            break
+    else:
+        by_shape.append((w / h, {x["instance"]}))
+assert all(len(ids) == 1 for _, ids in by_shape), by_shape
+assert len({i for _, ids in by_shape for i in ids}) == len(by_shape), by_shape
 node = pathlib.Path(s["gpu"]).name
 vendor = pathlib.Path(f"/sys/class/drm/{node}/device/vendor").read_text().strip()
 assert vendor != "0x10de", f"{node} is the NVIDIA GPU"
 print("   ", ", ".join(f"{x['name']} {x['size'][0]}x{x['size'][1]} {x['fps']:.1f} fps" for x in screens), "on", s["gpu"])
 EOF
-ok "every screen shows GT-R at its own size on a non-NVIDIA GPU"
+ok "every screen shows GT-R, one render per screen shape, on a non-NVIDIA GPU"
 
 python3 -I -c 'import json,sys; [print(x["name"], x["size"][0], x["size"][1]) for x in json.load(open(sys.argv[1]))["data"]["screens"]]' "$T/status.json" |
     while read -r name w h; do
